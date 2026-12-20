@@ -42,7 +42,10 @@ function certificateId(batch: StoredBatch): string {
 }
 
 function batchSpend(batch: StoredBatch): TokenSpend {
-  return batch.attempts.reduce<TokenSpend>(addSpend, batch.pendingGate ?? { tokensUsed: 0 });
+  return batch.attempts.reduce<TokenSpend>(
+    (spend, attempt) => addSpend(spend, attempt),
+    batch.pendingGate ?? { tokensUsed: 0 },
+  );
 }
 
 export function batchTokens(batch: StoredBatch) {

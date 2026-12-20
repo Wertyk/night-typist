@@ -31,7 +31,7 @@ export type AwaitGateValue = {
 /** Restore certified work before resuming the checkpoint, even if Omega must replay claim. */
 export async function resumeGate(store: BatchStore, ref: AttemptRef) {
   const saved = await store.load(ref.batchId);
-  if (!saved?.pendingGate || saved.pendingGate.number !== ref.attempt) return;
+  if (saved?.pendingGate?.number !== ref.attempt) return;
   const { pendingGate, ...batch } = saved;
   await store.save({ ...batch, state: "published", attempts: [...batch.attempts, pendingGate] });
 }
