@@ -61,6 +61,7 @@ export { reconcilePastIntent } from "./recover-intent.ts";
 export { renderReport } from "./report-markdown.ts";
 export type { Failure, Result } from "./result.ts";
 export { failure, success } from "./result.ts";
+export type { Opinion } from "./second-opinion.ts";
 export { type TokenSpend, type TokenUsage, tokenSpend } from "./tokens.ts";
 export type { WitnessBatchDeps, WitnessBatchValue } from "./witness-batch.ts";
 export { witnessBatch } from "./witness-batch.ts";

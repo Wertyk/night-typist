@@ -83,7 +83,8 @@ def test_compare_exports(linked: tuple[Path, str, str]) -> None:
     with tempfile.TemporaryDirectory() as temp:
         left = export_tree(repo, base, Path(temp) / "old tree")
         right = export_tree(repo, head, Path(temp) / "new tree")
-        assert left == left.resolve() and right == right.resolve()
+        assert left == left.resolve()
+        assert right == right.resolve()
         trees = [strip_annotations(ast.parse((p / "demo.py").read_bytes())) for p in (left, right)]
         assert compare(*trees).same
         assert imports.compare_imports(left, right, "demo.py", (".",), 14, set()) == (["3.14"], [])
@@ -157,7 +158,8 @@ def test_bad_or_partial_inventory_is_a_tool_error(
         args.extend(["--interpreter", f"3.13={sys.executable}"])
     assert main(args) == 2
     captured = capsys.readouterr()
-    assert not captured.out and "interpreter" in captured.err
+    assert not captured.out
+    assert "interpreter" in captured.err
 
 
 def test_all_static_is_explicit_and_needs_no_lookup(
@@ -209,7 +211,8 @@ def test_wrong_binary_is_not_an_import_outcome(
     ]
     assert main(args) == 2
     captured = capsys.readouterr()
-    assert not captured.out and "3.13" in captured.err
+    assert not captured.out
+    assert "3.13" in captured.err
 
 
 def test_static_only_still_checks_the_floor(

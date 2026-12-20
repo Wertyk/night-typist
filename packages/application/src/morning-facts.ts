@@ -3,6 +3,7 @@ import { type Archive, archiveRows } from "./morning-legacy.ts";
 import { advice, type Cause, evidenceRow, type Row } from "./morning-rows.ts";
 import { timeline } from "./morning-time.ts";
 import type { JournalEvent, Shift, StoredBatch } from "./ports.ts";
+import type { Opinion } from "./second-opinion.ts";
 
 export type LibrarySource = {
   name: string;
@@ -11,6 +12,7 @@ export type LibrarySource = {
   batches: readonly StoredBatch[];
   survey?: Shift["survey"];
   archive?: Archive;
+  opinion?: Opinion;
 };
 function latestFiles(rows: Row[], events: JournalEvent[]) {
   // Plan order is not merge order: the Dispatcher can choose any of the offered files.
@@ -18,7 +20,7 @@ function latestFiles(rows: Row[], events: JournalEvent[]) {
   for (const e of events)
     if (e.outcome === "merged" && e.evidence.headSha) order.set(e.evidence.headSha, order.size + 1);
   const files = new Map<string, Row>();
-  for (const row of rows.filter((r) => r.merged)) {
+  for (const row of rows.filter((r) => r.merged && r.newHints === undefined)) {
     const previous = files.get(row.file);
     if (previous && (order.get(previous.head ?? "") ?? 0) > (order.get(row.head ?? "") ?? 0)) {
       row.any = null;
@@ -95,6 +97,7 @@ function library(source: LibrarySource, events: readonly JournalEvent[]) {
   return {
     name,
     project: source.project ?? null,
+    ...(source.opinion && { opinion: source.opinion }),
     reconstructed: null as { baseSha: string; origin: "plan" | "first claim" } | null,
     error,
     started,

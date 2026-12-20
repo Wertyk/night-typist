@@ -87,6 +87,7 @@ async function typeFile(
       tokensUsed: previous.commit.tokensUsed,
       ...(previous.commit.usage ? { usage: previous.commit.usage } : {}),
       ...(previous.commit.omissions ? { omissions: previous.commit.omissions } : {}),
+      ...(previous.commit.anyReasons && { anyReasons: previous.commit.anyReasons }),
     };
   }
   if (previous) {
@@ -98,7 +99,7 @@ async function typeFile(
     { batchId, file, functions },
     attempt.number,
   );
-  const typed = await typist.run(brief, worktree);
+  const typed = await typist.run(brief, worktree, file);
   const spend = addSpend(attempt, typed);
   if (typed.kind !== "complete") await typist.stop(worktree);
   if (typed.kind === "unavailable") {
@@ -121,6 +122,7 @@ async function typeFile(
     spend.tokensUsed,
     typed.omissions,
     spend.usage,
+    typed.anyReasons,
   );
   if (commit.changed)
     return {
@@ -128,6 +130,7 @@ async function typeFile(
       ...spend,
       headSha: commit.headSha,
       ...(typed.omissions ? { omissions: typed.omissions } : {}),
+      ...(typed.anyReasons && { anyReasons: typed.anyReasons }),
       annotation: { kind: "annotated", worktree },
     };
   await workbench.cleanup(worktree);

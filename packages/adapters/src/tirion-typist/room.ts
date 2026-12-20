@@ -1,8 +1,18 @@
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import {
+  appendFileSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { git } from "../git-workbench/index.ts";
 import { writeJson } from "../journal/index.ts";
-import { childEnv, privateTemp } from "../process.ts";
+import { childEnv, privateTemp, command as run } from "../process.ts";
 import { type PythonOptions, pythonFlags } from "../witness-cli/python.ts";
 
 export const root = resolve(import.meta.dirname, "../../../..");
@@ -16,7 +26,7 @@ function quote(text: string) {
   const escaped = text.replaceAll("'", String.raw`'\''`);
   return `'${escaped}'`;
 }
-export async function room(state: string, path: string, options: RoomOptions) {
+export async function room(state: string, path: string, options: RoomOptions, file?: string) {
   const hooks = join(state, "deny-hooks.json");
   const command = `/bin/sh ${quote(join(root, "bin/deny-hook.sh"))}`;
   writeJson(hooks, {
@@ -43,12 +53,46 @@ export async function room(state: string, path: string, options: RoomOptions) {
       ? []
       : options.pythonPath.flatMap((p) => ["--python-path", p])),
   ];
-  const launcher = `#!/bin/sh\nset -eu\nexport TMPDIR=${quote(tmp)}\nexec /bin/sh ${quote(join(root, "bin/check-hints.sh"))} ${quote(bin)} "$1" ${args.map(quote).join(" ")}\n`;
+  const checker = join(root, "bin/check-hints.sh");
+  const guard = file ? `[ "$1" = ${quote(file)} ] || exit 2` : "";
+  const launcher = `#!/bin/sh
+set -eu
+export TMPDIR=${quote(tmp)}
+${guard}
+/bin/sh ${quote(checker)} ${quote(bin)} "$1" ${args.map(quote).join(" ")}
+saved=$(mktemp .typist/preview.XXXXXXXX)
+cp -p "./$1" "$saved"
+mv "$saved" .typist/certified
+`;
   writeFileSync(join(dir, "check"), launcher, { mode: 0o700 });
   const home = mkdtempSync(join(state, "home-"));
   return {
     hooks,
     home,
+    async keepCertified() {
+      const saved = join(dir, "certified");
+      if (!file || !existsSync(saved) || !lstatSync(saved).isFile()) return false;
+      const target = join(path, file);
+      if (
+        !target.startsWith(`${path}/`) ||
+        realpathSync(dirname(target)) !== realpathSync(path) + dirname(target).slice(path.length)
+      )
+        throw new Error("Invalid target path");
+      // A newer edit may be better, even after a timeout. It still needs its own preview.
+      if (existsSync(target) && lstatSync(target).isFile()) {
+        if (readFileSync(target).equals(readFileSync(saved))) return true;
+        const result = await run(
+          "/bin/sh",
+          [checker, bin, file, ...args],
+          path,
+          { HOME: home, TMPDIR: tmp },
+          1_800_000,
+        );
+        if (result.code === 0) return true;
+      }
+      renameSync(saved, target);
+      return true;
+    },
     env: {
       ...childEnv(tmp),
       HOME: home,

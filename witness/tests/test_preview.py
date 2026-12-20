@@ -84,6 +84,38 @@ def test_preview_reports_each_reason_with_location(
     assert "__future__" in future
 
 
+def test_preview_advises_only_on_new_weak_places(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    base = (
+        "from __future__ import annotations\nimport typing as t\n"
+        "def echo(old: t.Any, x, y, z, w): return x\n"
+    )
+    repo, _, _ = make_repo(tmp_path, base=base, head=base)
+    (repo / _FILE).write_text(
+        base.replace("x, y, z, w):", "x: list[t.Any], y: dict, z: t.Callable, w: list) -> object:")
+    )
+    verdict, *advice = _preview(repo, capsys, 0)
+    assert verdict == "CERTIFIED"
+    text = "\n".join(advice)
+    assert "echo.old" not in text
+    for part in (
+        "echo.x",
+        "echo.y",
+        "echo.z",
+        "echo.w",
+        "echo.return",
+        "Hashable",
+        "TypeVar",
+        "ANY",
+        "Mapping",
+        "Iterable",
+        "Callable",
+        "object",
+    ):
+        assert part in text
+
+
 def test_preview_needs_human(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     reader = "print(echo.__annotations__)\n"
     repo, _, _ = make_repo(tmp_path, base=_BASE, head=_BASE + reader)

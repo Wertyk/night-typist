@@ -367,6 +367,8 @@ export function localServices(
         astSha256: hash(source(a)),
         fileSha256: hash(source(a, a.edits[attempt - 1])),
         anyCount: 0,
+        newPlaces: [`${a.name}.x`, `${a.name}.return`],
+        newAnyPlaces: [],
         tools: { recorded: "1" },
         reasons: a.reason
           ? [{ code: "recorded", message: a.reason, function: a.name, line: 3 }]

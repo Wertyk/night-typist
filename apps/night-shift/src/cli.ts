@@ -14,6 +14,7 @@ import { snapshot, writeMorning } from "./morning.ts";
 import { start } from "./night.ts";
 import { recoverOpenings } from "./opening-survey.ts";
 import { banner } from "./replay.ts";
+import { enrichReport, secondOpinion } from "./second-opinion.ts";
 
 function number(value: string | undefined, defaultValue: number) {
   if (value === undefined) return defaultValue;
@@ -87,8 +88,13 @@ export async function main(
   );
   const output = resolve(root, "runs", id),
     state = resolve(root, ".local", id);
+  if (command === "second-opinion") {
+    await secondOpinion(root, id, values.config);
+    return 0;
+  }
   if (command === "report") {
     const report = snapshot(output, state, id);
+    await enrichReport(output, state, id, report.facts);
     if (values.config)
       await recoverOpenings(
         output,

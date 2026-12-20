@@ -12,6 +12,18 @@ from conftest import git, make_repo
 from witness.cli import main
 
 
+def test_doctor_checks_the_actual_witness_environment(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, _, _ = make_repo(tmp_path, base="", head="")
+    args = ["survey", "--repo", str(repo), "--files", "pkg/*.py", "--forbid-stubs"]
+    assert main([*args, "pytest"]) == 2
+    captured = capsys.readouterr()
+    assert not captured.out
+    assert "stub package pytest is installed" in captured.err
+    assert main([*args, "absent-stubs-for-test"]) == 0
+
+
 def test_survey_reports_files_once_in_path_order_and_functions_in_source_order(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -71,7 +83,8 @@ def test_preflight_survey_requires_a_complete_matrix(
     args = ["survey", "--repo", str(repo), "--files", "pkg/*.py", "--min-python", "3.13"]
     assert main(args) == 2
     captured = capsys.readouterr()
-    assert not captured.out and "3.13" in captured.err
+    assert not captured.out
+    assert "3.13" in captured.err
     assert main([*args, "--static-only", "3.13"]) == 0
     assert json.loads(capsys.readouterr().out)["interpreters"] == {"3.14": "/bin/python"}
 

@@ -48,6 +48,7 @@ type Run = TokenSpend & {
   baseSha: string;
   suspended?: string;
   omissions?: Readonly<Record<string, string>>;
+  anyReasons?: Readonly<Record<string, string>>;
 };
 export async function gitWorkbench(
   state: string,
@@ -146,6 +147,7 @@ export async function gitWorkbench(
         changed: true,
         ...(run.usage ? { usage: run.usage } : {}),
         ...(run.omissions ? { omissions: run.omissions } : {}),
+        ...(run.anyReasons && { anyReasons: run.anyReasons }),
       },
     };
   }
@@ -184,7 +186,7 @@ export async function gitWorkbench(
       await git(repo, "worktree", "add", "--detach", worktree.path, baseSha);
       return worktree;
     },
-    async commit(tree, file, tokensUsed, omissions?, usage?) {
+    async commit(tree, file, tokensUsed, omissions?, usage?, anyReasons?) {
       const spend = usage ? { tokensUsed, usage } : { tokensUsed };
       const info = readJson<Run>(meta(tree));
       const { batch, attempt, baseSha } = info;
@@ -193,7 +195,7 @@ export async function gitWorkbench(
       const index = await git(tree.path, "write-tree");
       if (index === (await git(repo, "rev-parse", `${baseSha}^{tree}`)))
         return { changed: false, headSha: baseSha, ...spend };
-      writeJson(meta(tree), { ...info, ...spend, omissions });
+      writeJson(meta(tree), { ...info, ...spend, omissions, anyReasons });
       const names = batch.functions.map((fn) => fn.qualname).join(", ");
       const message = `Annotate ${names} in ${file}\n\nBatch: ${batch.batchId}\nAttempt: ${attempt}`;
       await git(

@@ -31,7 +31,13 @@ export type Active = {
   lastTurn?: boolean;
   brief?: string;
   offers?: Offer[];
-  review?: { attempt: number; reasons: readonly string[]; diff: string; answer?: Review };
+  review?: {
+    attempt: number;
+    reasons: readonly string[];
+    diff: string;
+    fromWitness?: boolean;
+    answer?: Review;
+  };
   retry?: Retry;
   reason?: string;
 };
@@ -47,7 +53,10 @@ export async function load(c: Crew, id: string) {
 function save(c: Crew, a: Active) {
   c.store.put("active", a);
 }
-async function offers(c: Crew, planned: StoredBatch[]): Promise<Offer[]> {
+async function offers(
+  c: Crew,
+  planned: Omit<Offer, "issues" | "hasTests" | "failedBatches">[],
+): Promise<Offer[]> {
   const tests = c.config.tests.flatMap((path) => {
     const dir = join(c.workbench.repo, path);
     if (!existsSync(dir)) return [];
@@ -55,11 +64,19 @@ async function offers(c: Crew, planned: StoredBatch[]): Promise<Offer[]> {
       ? [path]
       : readdirSync(dir, { recursive: true, encoding: "utf8" });
   });
+  const failures = (await c.store.list()).filter(
+    (b) =>
+      b.state === "parked" ||
+      b.attempts.some(
+        (attempt) =>
+          attempt.decision?.kind === "retry" || attempt.certificate?.verdict === "rejected",
+      ),
+  );
   return Promise.all(
-    planned.map(async ({ batchId, file, functions }) => {
+    planned.map(async ({ batchId, file, functions, readsAnnotations }) => {
       const lines = new Set(functions.map((f) => f.line));
       const issues = (await c.qualityGate.baselineIssues(file)).filter(
-        (issue) => issue.line !== undefined && lines.has(issue.line),
+        (issue) => issue.file === file && issue.line !== undefined && lines.has(issue.line),
       );
       const mod = basename(file, ".py");
       return {
@@ -67,6 +84,10 @@ async function offers(c: Crew, planned: StoredBatch[]): Promise<Offer[]> {
         file,
         functions,
         issues,
+        readsAnnotations,
+        failedBatches: failures
+          .filter((b) => b.file === file && b.batchId !== batchId)
+          .map((b) => b.batchId),
         hasTests: tests.some(
           (name) => name.endsWith(`test_${mod}.py`) || name.endsWith(`${mod}_test.py`),
         ),
@@ -148,7 +169,8 @@ async function reviewFacts(c: Crew, a: Active) {
   if (batch.decision?.kind !== "retry") throw new Error("Review without reasons");
   const reasons = batch.decision.reasons;
   const diff = attempt.headSha ? await c.workbench.diff(attempt.baseSha, attempt.headSha) : "";
-  a.review = { attempt: a.attempt, reasons, diff };
+  const fromWitness = attempt.certificate?.verdict === "rejected";
+  a.review = { attempt: a.attempt, reasons, diff, fromWitness };
   c.inject("review_facts:during");
   save(c, a);
   return "review";

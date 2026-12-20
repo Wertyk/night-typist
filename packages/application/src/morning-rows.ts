@@ -60,6 +60,9 @@ export type Row = {
   unseen: string[];
   omitted: string[];
   any: number | null;
+  newHints?: number;
+  anyPlaces?: readonly string[];
+  anyReasons?: readonly string[];
   unknown: number;
 };
 function cause(batch: StoredBatch, attempt?: AttemptRecord): Cause | null {
@@ -256,6 +259,15 @@ function retriedFunction(batch: StoredBatch) {
   }
   return [...counts].toSorted((a, b) => b[1] - a[1])[0]?.[0];
 }
+export function hintEvidence(cert: Certificate | null, reasons: readonly string[] = []) {
+  if (!cert?.newPlaces || !cert.newAnyPlaces) return { any: cert?.anyCount ?? null };
+  return {
+    newHints: cert.newPlaces.length,
+    any: cert.newAnyPlaces.length,
+    anyPlaces: cert.newAnyPlaces,
+    anyReasons: reasons,
+  };
+}
 export function evidenceRow(
   library: string,
   b: StoredBatch,
@@ -298,7 +310,7 @@ export function evidenceRow(
     names,
     unseen,
     omitted: summary?.omitted ?? [],
-    any: merged && cert ? cert.anyCount : null,
+    ...hintEvidence(merged ? cert : null, summary?.anyReasons),
     unknown: 0,
   };
 }

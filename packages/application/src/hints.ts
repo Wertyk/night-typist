@@ -18,14 +18,27 @@ export function hints(batch: StoredBatch, attempt: AttemptRecord, certificate: C
       "No hint in the certified change; no reason was supplied.";
     omitted.push(`${qualname}: ${why}`);
   }
-  return { typed, confirmed, omitted };
+  const anyReasons = (certificate.newAnyPlaces ?? []).flatMap((place) => {
+    const reason = attempt.anyReasons?.[place]?.trim();
+    return reason ? [`${place}: ${reason}`] : [];
+  });
+  return { typed, confirmed, omitted, anyReasons };
+}
+function bullet(line: string) {
+  const safe = line
+    .replaceAll(
+      /\b(?:mypy|tirion|witness|omega|ollama|sonarqube|deepseek[\w.:-]*)\b/gi,
+      "the check",
+    )
+    .replaceAll(/[<>`[\]]/g, (c) => `&#${c.codePointAt(0)};`);
+  return `- ${safe}`;
 }
 export function describeHints(
   batch: StoredBatch,
   attempt: AttemptRecord,
   certificate: Certificate,
 ) {
-  const { typed, omitted, confirmed } = hints(batch, attempt, certificate);
+  const { typed, omitted, confirmed, anyReasons } = hints(batch, attempt, certificate);
   const checks: Record<string, string> = {
     scope: "Only the intended file changed",
     syntax: "Valid syntax",
@@ -40,10 +53,7 @@ export function describeHints(
     ({ name, status }) => `| ${checks[name] ?? "Additional check"} | ${results[status]} |`,
   );
   const names = typed.join(", ") || "no function signatures";
-  const left = omitted.map(
-    (line) =>
-      `- ${line.replaceAll(/\b(?:mypy|tirion|witness|omega|ollama|sonarqube|deepseek[\w.:-]*)\b/gi, "the check")}`,
-  );
+  const left = omitted.map(bullet);
   const body = [
     `Functions: ${names}`,
     "",
@@ -55,6 +65,7 @@ export function describeHints(
     "",
     `${confirmed} of ${typed.length} typed functions were confirmed by real calls.`,
     "",
+    ...(anyReasons.length ? ["Kept as Any on purpose:", ...anyReasons.map(bullet), ""] : []),
     "Left out:",
     ...(left.length ? left : ["None."]),
   ].join("\n");

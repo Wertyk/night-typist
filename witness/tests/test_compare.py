@@ -112,7 +112,15 @@ def test_only_new_places_in_file_and_declaration_order(
         "base": base_sha,
         "head": head_sha,
         "stubs": {"package": "types-pkg", "version": "1.2"},
-        "totals": {"same": 2, "wider": 1, "narrower": 1, "different": 1, "open": 1, "missing": 1},
+        "totals": {
+            "same": 2,
+            "wider": 1,
+            "narrower": 1,
+            "different": 1,
+            "gave_up": 0,
+            "open": 1,
+            "missing": 1,
+        },
         "places": [
             {
                 "file": f"src/pkg/{module}.py",
@@ -209,12 +217,17 @@ def test_open_missing_and_uncertain_are_never_agreement(
         "same": 0,
         "wider": 0,
         "narrower": 0,
-        "different": 6,
+        "different": 4,
+        "gave_up": 2,
         "open": 8,
         "missing": 4,
     }
+    assert [row["place"] for row in report["places"] if row["verdict"] == "gave_up"] == [
+        "b",
+        "return",
+    ]
     assert all(
-        row["verdict"] == "different" for row in report["places"] if row["qualname"] == "unknown"
+        row["qualname"] == "unknown" for row in report["places"] if row["verdict"] == "different"
     )
 
 
@@ -264,7 +277,7 @@ def test_partial_stubs_compare_only_definite_parts(
         "wrong": "different",
         "pair": "different",
         "fn": "open",
-        "a": "different",
+        "a": "gave_up",
         "b": "different",
         "c": "different",
     }

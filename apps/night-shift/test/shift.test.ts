@@ -57,8 +57,22 @@ it("always gives the standard brief, even on a retry", () => {
     "do not look for tools elsewhere",
     "leave out",
     "OMITTED",
+    "ANY qualified.name.place: reason",
+    "Hashable",
+    "Callable[[_K], _V]",
+    "Mapping[_K, _V]",
+    "Iterable[_T]",
+    "object",
+    "without remarks",
+    "first try without Any",
+    "duck-typed",
   ])
     expect(basic).toContain(term);
+  const [rules, why] = basic.split("Why this batch");
+  expect(rules).toContain("ANY qualified.name.place: reason");
+  expect(why).toMatch(/rules above win/i);
+  expect(why?.trim().endsWith("pick the small one")).toBe(true);
+  expect(basic).not.toContain("Dispatch notes:");
   const retry = typistBrief(batch, "3.7", "pick the small one", {
     reasons: ["wrong: Tuple!", "line 3"],
     feedback: "Try Optional.",

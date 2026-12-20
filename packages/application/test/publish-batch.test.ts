@@ -42,6 +42,11 @@ describe("publishBatch", () => {
     const b = certified("mod-abc12345", head);
     store.seed({
       ...b,
+      attempts: b.attempts.map((a) => ({
+        ...a,
+        certificate: { ...makeCertificate("certified", head), newAnyPlaces: ["f.x", "f.return"] },
+        anyReasons: { "f.x": "Plugin supplies the value", "old.x": "irrelevant" },
+      })),
       functions: [
         ...b.functions,
         { qualname: "omitted", annotated: false, line: 7, complexity: 2 },
@@ -74,6 +79,8 @@ describe("publishBatch", () => {
       "| Static type checks | Passed |",
       "1 of 1",
       "real calls",
+      "Kept as Any on purpose:",
+      "f.x: Plugin supplies the value",
       "Left out",
       "no reason",
     ])

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from witness.core.annotations import (
     FunctionSummary,
-    any_count,
     ast_sha256,
     bare_annotations,
     enclosing_function,
@@ -13,6 +12,7 @@ from witness.core.annotations import (
 )
 from witness.core.comments import comment_list
 from witness.core.diff import CompareResult, compare
+from witness.core.hints import any_count
 from witness.core.names import (
     added_names,
     all_names,

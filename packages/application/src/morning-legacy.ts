@@ -1,6 +1,6 @@
 import { type Certificate, checksPassed } from "@night-typist/domain";
 import type { ReportData } from "./build-report.ts";
-import type { Cause, Finding, Row } from "./morning-rows.ts";
+import { type Cause, type Finding, hintEvidence, type Row } from "./morning-rows.ts";
 import type { JournalEvent } from "./ports.ts";
 
 // Old public logs have the size of the request but not the requested names.
@@ -106,7 +106,7 @@ function archivedRow(
     names,
     unseen,
     omitted,
-    any: merged && proof ? proof.anyCount : null,
+    ...hintEvidence(merged && proof ? proof : null),
     unknown,
   };
 }

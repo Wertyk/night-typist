@@ -23,6 +23,14 @@
     },
     {
       "name": "cachetools",
+      "stubs": {
+        "package": "types-cachetools",
+        "version": "7.0.0.20260713",
+        "sha256": [
+          "6db9bcc7a3840d39e91c04117d85a9d0937eacc9d14d12a873e2b01a2d24a71d",
+          "f1acf079e9c66a81e096a897ef0b261a82117cf856834e37b4bd0c9a116a076a"
+        ]
+      },
       "fork": "Wertyk/cachetools",
       "base": "master",
       "project": "Wertyk_cachetools",
@@ -34,6 +42,14 @@
     },
     {
       "name": "jmespath.py",
+      "stubs": {
+        "package": "types-jmespath",
+        "version": "1.1.0.20260724",
+        "sha256": [
+          "ad965080d2ef25f4dc95da30819be559597c4301efc0311a9571b2ce8fc62c32",
+          "cd429dab3bb2f339a5a546f444f2f96c30cb1f31395590fb1d609ed13624d919"
+        ]
+      },
       "fork": "Wertyk/jmespath.py",
       "base": "develop",
       "project": "Wertyk_jmespath.py",
@@ -44,6 +60,14 @@
     },
     {
       "name": "python-sortedcontainers",
+      "stubs": {
+        "package": "sortedcontainers-stubs",
+        "version": "2.4.3",
+        "sha256": [
+          "4496109dfa6645e4b675f57fbc7e42ec4d1bed2c74aab7fa379e0795e49fe406",
+          "ba172daceda4bd617d2f6ffd24582261a494da92705409651967faa40ebc75dd"
+        ]
+      },
       "fork": "Wertyk/python-sortedcontainers",
       "base": "master",
       "project": "Wertyk_python-sortedcontainers",
@@ -55,6 +79,14 @@
     },
     {
       "name": "boltons",
+      "stubs": {
+        "package": "types-boltons",
+        "version": "26.2.0.20261218",
+        "sha256": [
+          "26e2ba3f1120c62940a5445c2b98181c618e580340d495c7a8267df276d04dfb",
+          "5c566dc43177f1b6aafc74faa9c14102790e2e6890bc892b2653b469f5b8572a"
+        ]
+      },
       "fork": "Wertyk/boltons",
       "base": "master",
       "project": "Wertyk_boltons",

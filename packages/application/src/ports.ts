@@ -47,8 +47,11 @@ export type MergeResult = MergeEvidence & {
   readonly decision: Decision;
 };
 
-type Omissions = { readonly omissions?: Readonly<Record<string, string>> };
-export type AttemptRecord = Omissions &
+type Explanations = {
+  readonly omissions?: Readonly<Record<string, string>>;
+  readonly anyReasons?: Readonly<Record<string, string>>;
+};
+export type AttemptRecord = Explanations &
   TokenSpend & {
     readonly number: number;
     readonly baseSha: string;
@@ -88,7 +91,7 @@ export type Worktree = {
   readonly path: string;
 };
 
-export type CommitResult = Omissions &
+export type CommitResult = Explanations &
   TokenSpend & {
     readonly headSha: string;
     readonly changed: boolean;
@@ -109,15 +112,16 @@ export interface Workbench {
     worktree: Worktree,
     file: string,
     tokensUsed: number,
-    omissions?: Omissions["omissions"],
+    omissions?: Explanations["omissions"],
     usage?: TokenUsage,
+    anyReasons?: Explanations["anyReasons"],
   ): Promise<CommitResult>;
   cleanup(worktree: Worktree): Promise<void>;
 }
 
 export type TypistResult = TokenSpend &
   (
-    | (Omissions & {
+    | (Explanations & {
         readonly kind: "complete" | "incomplete";
         readonly message: string;
       })
@@ -125,7 +129,7 @@ export type TypistResult = TokenSpend &
   );
 
 export interface CodeTypist {
-  run(brief: string, worktree: Worktree): Promise<TypistResult>;
+  run(brief: string, worktree: Worktree, file?: string): Promise<TypistResult>;
   stop(worktree: Worktree): Promise<void>;
 }
 

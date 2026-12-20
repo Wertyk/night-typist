@@ -22,6 +22,10 @@ function markdownText(s: string) {
 export function certificate(head: string | null) {
   return head && /^[\da-f]{40,64}$/i.test(head) ? `certificates/${head}.json` : "events.jsonl";
 }
+function cells(tag: string, line: string[]) {
+  const content = line.map((v) => `<${tag}>${v}</${tag}>`).join("");
+  return `<tr>${content}</tr>`;
+}
 export function format(facts: MorningFacts, html: boolean) {
   const text = (s: string) => (html ? htmlText(clean(s)) : markdownText(clean(s)));
   function code(value: string) {
@@ -61,10 +65,6 @@ export function format(facts: MorningFacts, html: boolean) {
     return `https://sonarcloud.io/dashboard?id=${key}&pullRequest=${pr.number}`;
   }
   function table(head: string[], rows: string[][]) {
-    function cells(tag: string, line: string[]) {
-      const content = line.map((v) => `<${tag}>${v}</${tag}>`).join("");
-      return `<tr>${content}</tr>`;
-    }
     if (html)
       return `<table><thead>${cells("th", head)}</thead><tbody>${rows.map((row) => cells("td", row)).join("")}</tbody></table>`;
     return [head, head.map(() => "---"), ...rows]
