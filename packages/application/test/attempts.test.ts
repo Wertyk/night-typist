@@ -153,7 +153,12 @@ describe("interrupted Typist", () => {
   it("pauses without a commit or a new claim and counts tokens across resumed runs", async () => {
     const d = crew();
     await claimBatch(d, ref);
-    d.typist.result = { kind: "unavailable", tokensUsed: 3, retryAfterMs: 60000 };
+    d.typist.result = {
+      kind: "unavailable",
+      tokensUsed: 3,
+      retryAfterMs: 60000,
+      usage: { input: 7, cached: 5, output: 1 },
+    };
     const paused = await annotateBatch(d, ref, "type f");
     expect(paused).toMatchObject({
       value: { kind: "unavailable", retryAfterMs: 60000, nextRun: 2, batch: { state: "claimed" } },
@@ -164,11 +169,24 @@ describe("interrupted Typist", () => {
     expect(await annotateBatch(d, { ...ref, run: 2 }, "type f")).toMatchObject({
       value: { kind: "unavailable", nextRun: 3 },
     });
-    d.typist.result = { kind: "incomplete", message: "done", tokensUsed: 10 };
+    d.typist.result = {
+      kind: "incomplete",
+      message: "done",
+      tokensUsed: 10,
+      usage: { input: 10, cached: 2, output: 2 },
+    };
+    const save = vi.spyOn(d.store, "save").mockRejectedValueOnce(new Error("killed"));
+    await expect(annotateBatch(d, { ...ref, run: 3 }, "type f")).rejects.toThrow("killed");
+    save.mockRestore();
     expect(await annotateBatch(d, { ...ref, run: 3 }, "type f")).toMatchObject({
       value: { changed: true },
     });
-    expect((await buildReport(d)).numbers).toMatchObject({ attempts: 1, tokensUsed: 13 });
+    expect((await buildReport(d)).numbers).toMatchObject({
+      attempts: 1,
+      tokensUsed: 13,
+      usage: { input: 17, cached: 7, output: 3 },
+    });
+    expect(d.typist.runs).toHaveLength(3);
     expect(d.workbench.cleaned).toHaveLength(2);
   });
 });

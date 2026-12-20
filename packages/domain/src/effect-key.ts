@@ -1,5 +1,5 @@
 /** Actions outside the repository that must happen at most once per batch and commit. */
-export type EffectAction = "push" | "open_pr" | "merge";
+export type EffectAction = "push" | "open_pr" | "close_pr" | "reopen_pr" | "merge";
 
 export type EffectKeyInput = {
   readonly batchId: string;

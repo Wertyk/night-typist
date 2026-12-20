@@ -67,6 +67,7 @@ describe("buildReport", () => {
       parked: 0,
       attempts: 1,
       tokensUsed: 45,
+      typed: 1,
     });
     expect(report.merged[0]?.evidence).toMatchObject({
       pullRequest: "https://forge.example/pr/1",
@@ -75,6 +76,68 @@ describe("buildReport", () => {
     });
   });
 
+  it("shows per-library input, cached and output including retries and a deferred gate exactly once", async () => {
+    const store = new FakeBatchStore();
+    const prior = batch("merged", "prior");
+    const attempt = prior.attempts[0];
+    if (!attempt) throw new Error("missing attempt");
+    const first = { ...attempt, usage: { input: 50, cached: 15, output: 10 } };
+    store.seed({ ...prior, attempts: [first] });
+    store.seed(
+      batch("planned", "blind", {
+        attempts: [first],
+        pendingGate: {
+          ...attempt,
+          number: 2,
+          tokensUsed: 4,
+          usage: { input: 7, cached: 5, output: 2 },
+        },
+      }),
+    );
+    const report = await buildReport({ store, journal: new FakeJournal() });
+    expect(report.numbers).toMatchObject({
+      attempts: 2,
+      tokensUsed: 94,
+      usage: { input: 107, cached: 35, output: 22 },
+    });
+    for (const text of [
+      "Input tokens: 107",
+      "Cached input tokens: 35",
+      "Output tokens: 22",
+      "Tokens used: 94",
+    ])
+      expect(renderReport(report)).toContain(text);
+  });
+
+  it("counts only requested, actually annotated functions and lists omissions", async () => {
+    const store = new FakeBatchStore();
+    const b = batch("merged", "mod");
+    const a = b.attempts[0];
+    if (!a?.certificate) throw new Error();
+    const fn = { qualname: "C.g", line: 8, annotated: false, complexity: 2 };
+    store.seed({
+      ...b,
+      functions: [...b.functions, fn, { ...fn, qualname: "missing" }],
+      attempts: [
+        {
+          ...a,
+          omissions: { "C.g": "would require changing code" },
+          certificate: {
+            ...a.certificate,
+            functions: [
+              ...a.certificate.functions,
+              { ...fn, witnessed: true },
+              { ...fn, qualname: "old", annotated: true, witnessed: true },
+            ],
+          },
+        },
+      ],
+    });
+    const report = await buildReport({ store, journal: new FakeJournal() });
+    expect(report.numbers.typed).toBe(1);
+    for (const term of ["Functions typed: 1", "C.g", "missing", "would require changing code"])
+      expect(renderReport(report)).toContain(term);
+  });
   it("is honest about a night with no merges", async () => {
     const store = new FakeBatchStore();
     store.seed(batch("rejected", "mod-aaa11111"));

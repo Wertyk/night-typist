@@ -8,6 +8,7 @@ import type {
   Survey,
   SurveyFunction,
 } from "@night-typist/domain";
+import type { TokenSpend, TokenUsage } from "./tokens.ts";
 
 /**
  * Ports named after what the crew needs, never after a vendor. The adapters in the next brief
@@ -35,22 +36,23 @@ export type Publication = {
 
 export type MergeResult = { readonly receipt: string | null; readonly decision: Decision };
 
-export type AttemptRecord = {
-  readonly number: number;
-  readonly baseSha: string;
-  readonly headSha: string | null;
-  readonly certificate: Certificate | null;
-  readonly reason: string | null;
-  readonly tokensUsed: number;
-  // An absent receipt means this step has not finished for this attempt.
-  readonly annotation?: Annotation;
-  readonly publication?: Publication;
-  /** Null when the forge reported a terminal PR instead of waiting for a gate. */
-  readonly gate?: GateResult | null;
-  readonly decision?: Decision;
-  readonly merge?: MergeResult;
-  readonly parkReason?: string;
-};
+type Omissions = { readonly omissions?: Readonly<Record<string, string>> };
+export type AttemptRecord = Omissions &
+  TokenSpend & {
+    readonly number: number;
+    readonly baseSha: string;
+    readonly headSha: string | null;
+    readonly certificate: Certificate | null;
+    readonly reason: string | null;
+    // An absent receipt means this step has not finished for this attempt.
+    readonly annotation?: Annotation;
+    readonly publication?: Publication;
+    /** Null when the forge reported a terminal PR instead of waiting for a gate. */
+    readonly gate?: GateResult | null;
+    readonly decision?: Decision;
+    readonly merge?: MergeResult;
+    readonly parkReason?: string;
+  };
 
 export type StoredBatch = {
   readonly batchId: string;
@@ -58,6 +60,8 @@ export type StoredBatch = {
   readonly functions: readonly SurveyFunction[];
   readonly state: BatchState;
   readonly attempts: readonly AttemptRecord[];
+  /** Certified work awaiting a visible gate, not a spent attempt. */
+  readonly pendingGate?: AttemptRecord;
   readonly pullRequest: PullRequest | null;
   readonly decision: Decision | null;
   readonly note: string | null;
@@ -71,11 +75,11 @@ export type Worktree = {
   readonly path: string;
 };
 
-export type CommitResult = {
-  readonly headSha: string;
-  readonly changed: boolean;
-  readonly tokensUsed: number;
-};
+export type CommitResult = Omissions &
+  TokenSpend & {
+    readonly headSha: string;
+    readonly changed: boolean;
+  };
 
 export interface Workbench {
   /** A committed worktree must be recoverable even before the next batch save. */
@@ -83,17 +87,24 @@ export interface Workbench {
     ref: AttemptRef,
   ): Promise<{ readonly worktree: Worktree; readonly commit: CommitResult | null } | null>;
   create(baseSha: string, batch: Batch, attempt: number): Promise<Worktree>;
-  commit(worktree: Worktree, file: string, tokensUsed: number): Promise<CommitResult>;
+  commit(
+    worktree: Worktree,
+    file: string,
+    tokensUsed: number,
+    omissions?: Omissions["omissions"],
+    usage?: TokenUsage,
+  ): Promise<CommitResult>;
   cleanup(worktree: Worktree): Promise<void>;
 }
 
-export type TypistResult =
-  | {
-      readonly kind: "complete" | "incomplete";
-      readonly message: string;
-      readonly tokensUsed: number;
-    }
-  | { readonly kind: "unavailable"; readonly tokensUsed: number; readonly retryAfterMs?: number };
+export type TypistResult = TokenSpend &
+  (
+    | (Omissions & {
+        readonly kind: "complete" | "incomplete";
+        readonly message: string;
+      })
+    | { readonly kind: "unavailable"; readonly retryAfterMs?: number }
+  );
 
 export interface CodeTypist {
   run(brief: string, worktree: Worktree): Promise<TypistResult>;
@@ -109,7 +120,9 @@ export type Branch = {
   readonly headSha: string;
 };
 
+export type PullDescription = { title: string; body: string };
 export type PullRequest = {
+  readonly description?: PullDescription;
   readonly url: string;
   readonly number: number;
   readonly state: "open" | "closed" | "merged";
@@ -126,14 +139,21 @@ export interface Forge {
   findBranch(branchName: string): Promise<Branch | null>;
   push(branchName: string, headSha: string): Promise<Branch>;
   findPullRequest(branchName: string): Promise<PullRequest | null>;
-  openPullRequest(branchName: string, baseSha: string, headSha: string): Promise<PullRequest>;
+  openPullRequest(
+    branchName: string,
+    baseSha: string,
+    headSha: string,
+    description: PullDescription,
+  ): Promise<PullRequest>;
+  updatePullRequest?(pr: PullRequest, description: PullDescription): Promise<void>;
+  setPullRequestState(pr: PullRequest, state: "open" | "closed"): Promise<PullRequest>;
   /** Pin both commits atomically; a race with a base update must not merge untested code. */
   merge(pullRequest: PullRequest, headSha: string, baseSha: string): Promise<string | BaseMoved>;
   headOfBaseBranch(): Promise<string>;
 }
 
 export type GateCheck = {
-  readonly status: "passed" | "failed" | "timeout";
+  readonly status: GateResult["status"] | "blind";
   readonly issues: readonly Issue[];
 };
 

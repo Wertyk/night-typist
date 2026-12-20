@@ -21,11 +21,21 @@ export function renderReport(data: ReportData): string {
     `- Batches: ${numbers.batches}`,
     `- Merged: ${numbers.merged}`,
     `- Parked (need a decision): ${numbers.parked}`,
+    `- Functions typed: ${numbers.typed ?? 0}`,
     `- Attempts: ${numbers.attempts}`,
     `- Tokens used: ${numbers.tokensUsed}`,
+    ...(numbers.usage
+      ? [
+          `- Input tokens: ${numbers.usage.input}`,
+          `- Cached input tokens: ${numbers.usage.cached}`,
+          `- Output tokens: ${numbers.usage.output}`,
+        ]
+      : []),
     `- Shift ended: ${data.endReason ?? "not recorded"}`,
     "",
     ...section("Merged", data.merged),
+    ...section("Hints left out", data.omitted ?? []),
+    ...section("Already done", data.alreadyDone ?? []),
     ...section("Needs a decision", data.needsDecision),
     ...section("Went wrong", data.wentWrong),
     ...section("Crashes and resumes", data.crashesAndResumes),

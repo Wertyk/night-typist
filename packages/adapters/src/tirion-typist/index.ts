@@ -1,0 +1,200 @@
+import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { basename, join } from "node:path";
+import { setTimeout as wait } from "node:timers/promises";
+import {
+  createShellSubagentProfile,
+  LocalSandbox,
+  SubagentSupervisor,
+} from "@future-agi/omega-core";
+import {
+  type CodeTypist,
+  type TypistResult,
+  tokenSpend,
+  type Worktree,
+} from "@night-typist/application";
+import { z } from "zod";
+import { Misconfiguration, Outage } from "../failures.ts";
+import { command } from "../process.ts";
+import { type RoomOptions, room, root } from "./room.ts";
+
+const tokens = z.object({
+  input_tokens: z.number().nullish(),
+  output_tokens: z.number().nullish(),
+  total_tokens: z.number().nullish(),
+});
+const schema = z.object({
+  incomplete: z.object({ reason: z.string().nullish() }).nullish(),
+  outcome: z.object({ status: z.string(), reason: z.string().nullish() }).nullish(),
+  error: z.string().nullish(),
+  final_text: z.string().nullish(),
+  usage: tokens
+    .extend({ turn: tokens.extend({ cached_input_tokens: z.number().nullish() }).nullish() })
+    .nullish(),
+  cost: tokens.nullish(),
+  retry_after_ms: z.number().nonnegative().optional(),
+});
+function parse(text: string) {
+  try {
+    return schema.safeParse(JSON.parse(text)).data;
+  } catch {
+    return undefined;
+  }
+}
+export function parseResult(code: number, stdout: string, stderr: string): TypistResult {
+  if (code === 127 || code === 126)
+    throw new Misconfiguration("Tirion is missing or not executable. Check PATH.");
+  const result = parse(stdout);
+  const turn = result?.usage?.turn;
+  const legacy = result?.usage ?? result?.cost;
+  const spend = turn
+    ? tokenSpend({
+        input: turn.input_tokens ?? 0,
+        cached: turn.cached_input_tokens ?? 0,
+        output: turn.output_tokens ?? 0,
+      })
+    : {
+        tokensUsed:
+          legacy?.total_tokens ?? (legacy?.input_tokens ?? 0) + (legacy?.output_tokens ?? 0),
+      };
+  const message =
+    result?.error ||
+    result?.outcome?.reason ||
+    result?.incomplete?.reason ||
+    `Typist exited ${code}`;
+  const diagnostic = `${message} ${stderr}`;
+  if (code !== 75 && /http 40[13]/i.test(diagnostic))
+    throw new Misconfiguration("Typist provider denied access. Check the model settings.");
+  if (
+    code !== 75 &&
+    /connection (?:lost|refused|reset)|dns error|timed out|http (?:5\d\d|429)|fetch failed|ECONNREFUSED|ENOTFOUND|ETIMEDOUT/i.test(
+      diagnostic,
+    )
+  )
+    throw new Outage("Typist provider unavailable", result?.retry_after_ms);
+  if (
+    code === 75 ||
+    /usage[ _-]?limit|rate[ _-]?limit|quota exceeded|connection lost|too many requests/i.test(
+      `${message} ${stderr}`,
+    )
+  ) {
+    const retryAfterMs = result?.retry_after_ms;
+    return retryAfterMs === undefined
+      ? { kind: "unavailable", ...spend }
+      : { kind: "unavailable", ...spend, retryAfterMs };
+  }
+  const complete =
+    code === 0 && ["complete", "completed", "success"].includes(result?.outcome?.status ?? "");
+  const omissions = Object.fromEntries(
+    Array.from((result?.final_text ?? "").matchAll(/^OMITTED ([\w.]+): (.+)$/gm), (m) => [
+      m[1],
+      m[2]?.slice(0, 300),
+    ]),
+  );
+  return {
+    kind: complete ? "complete" : "incomplete",
+    ...spend,
+    message: message.slice(0, 500),
+    ...(Object.keys(omissions).length ? { omissions } : {}),
+  };
+}
+export function pidFile(state: string, tree: Worktree) {
+  const dir = join(state, "pids");
+  mkdirSync(dir, { recursive: true });
+  return join(dir, `${basename(tree.path)}.pid`);
+}
+// In a managed shell the ps shim needs its process-inspection context. It
+// must not be forwarded to the Typist, Git or the verifier.
+export function processInspectionEnv(): Record<string, string> {
+  const { TIRION_PS_SOCKET, TIRION_PS_KEY } = process.env;
+  return TIRION_PS_SOCKET && TIRION_PS_KEY ? { TIRION_PS_SOCKET, TIRION_PS_KEY } : {};
+}
+export async function stopTypist(state: string, tree: Worktree) {
+  const file = pidFile(state, tree);
+  if (!existsSync(file)) return;
+  const pid = Number(readFileSync(file, "utf8"));
+  async function ours() {
+    if (!Number.isSafeInteger(pid) || pid <= 1 || pid === process.pid) return false;
+    const ps = await command(
+      "ps",
+      ["-ww", "-p", String(pid), "-o", "command="],
+      state,
+      processInspectionEnv(),
+    );
+    return ps.code === 0 && ps.stdout.includes(tree.path);
+  }
+  try {
+    if (!(await ours())) return;
+    process.kill(pid, "SIGTERM");
+    for (let i = 0; i < 10; i++) {
+      await wait(100);
+      if (!(await ours())) return;
+    }
+    if (await ours()) process.kill(pid, "SIGKILL");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+  } finally {
+    rmSync(file, { force: true });
+  }
+}
+const defaultRoom: RoomOptions = { minPython: "3.7", tests: ["tests"], pythonPath: [] };
+export function tirionTypist(state: string, options: RoomOptions = defaultRoom): CodeTypist {
+  return {
+    stop: (tree) => stopTypist(state, tree),
+    async run(brief, tree) {
+      const file = pidFile(state, tree);
+      const { hooks, env, home } = await room(state, tree.path, options);
+      const timeoutMs = 600000;
+      const profile = createShellSubagentProfile({
+        id: "typist",
+        name: "Typist",
+        command: "/bin/sh",
+        args: [
+          join(root, "bin/typist.sh"),
+          file,
+          "--in-process",
+          "--cd",
+          tree.path,
+          "--prompt",
+          "-",
+          "--format",
+          "result-json",
+          "--prompt-permission-mode",
+          "fail-on-ask",
+          "--no-subagents",
+          "--no-memory-auto-save",
+          "--max-model-requests",
+          "40",
+          "--timeout",
+          "600",
+          "--hooks-config",
+          hooks,
+        ],
+        env,
+        timeoutMs,
+      });
+      const sandbox = new LocalSandbox({
+        mode: "local",
+        root: tree.path,
+        inheritEnv: false,
+        timeoutMs,
+      });
+      const supervisor = new SubagentSupervisor();
+      try {
+        const job = await supervisor.start({
+          task: "Add type annotations",
+          profile,
+          sandbox,
+          stdin: brief,
+          timeoutMs,
+        });
+        const { result, error } = await supervisor.wait(job.id);
+        if (!result) throw new Error(error ?? "Typist failed to start");
+        return parseResult(result.exitCode, result.stdout, result.stderr);
+      } finally {
+        supervisor.dispose();
+        await stopTypist(state, tree);
+        rmSync(home, { recursive: true, force: true });
+      }
+    },
+  };
+}

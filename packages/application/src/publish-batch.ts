@@ -1,5 +1,6 @@
 import { effectKey, transition } from "@night-typist/domain";
 import { current, illegal, replay, saveStep } from "./batch-step.ts";
+import { describeHints } from "./hints.ts";
 import { onceOnly } from "./once-only.ts";
 import type {
   AttemptRef,
@@ -46,7 +47,13 @@ export async function publishBatch(
   if (certificate.headSha !== headSha) {
     return failure("wrong_commit", "Certificate belongs to a different commit than the batch");
   }
-  const published = await publish(deps, ref.batchId, baseSha, headSha);
+  const published = await publish(
+    deps,
+    ref.batchId,
+    baseSha,
+    headSha,
+    describeHints(batch, attempt, certificate),
+  );
   if (!published.ok) return published;
   const publication = published.value;
   const updated = withPullRequest(batch, publication.pullRequest);
@@ -71,6 +78,7 @@ async function publish(
   batchId: string,
   baseSha: string,
   headSha: string,
+  description: { title: string; body: string },
 ): Promise<Result<Publication>> {
   const name = `nt/${batchId}`;
   const existing = await deps.forge.findPullRequest(name);
@@ -97,11 +105,12 @@ async function publish(
       const found = await deps.forge.findPullRequest(name);
       return found ? { kind: "happened", receipt: found } : { kind: "not_happened" };
     },
-    act: async () => deps.forge.openPullRequest(name, baseSha, headSha),
+    act: async () => deps.forge.openPullRequest(name, baseSha, headSha, description),
   });
   if (!opened.ok) return opened;
   // The open receipt identifies the PR, but it may describe an earlier push.
   const pr = opened.value.receipt;
+  if (existing && pr.state === "open") await deps.forge.updatePullRequest?.(existing, description);
   const pullRequest = pr.state === "open" ? { ...pr, headSha, baseSha } : pr;
   return success({ branch: pushed.value.receipt, pullRequest });
 }

@@ -2,12 +2,13 @@ import { describe, expect, it } from "vitest";
 import { type BatchState, transition } from "../src/index.ts";
 
 const edges: Record<BatchState, readonly BatchState[]> = {
-  planned: ["claimed", "parked"],
+  planned: ["claimed", "parked", "already_done"],
+  already_done: [],
   claimed: ["annotated", "rejected", "parked"],
   annotated: ["certified", "rejected", "parked"],
   certified: ["published", "parked"],
   rejected: ["claimed", "parked"],
-  published: ["merged", "claimed", "parked"],
+  published: ["merged", "claimed", "parked", "planned"],
   merged: [],
   parked: [],
 };

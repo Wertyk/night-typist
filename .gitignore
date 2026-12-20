@@ -31,3 +31,6 @@ venv/
 .DS_Store
 .idea/
 .vscode/
+
+# Trial shifts stay private; nights are added on purpose
+runs/trial-*/

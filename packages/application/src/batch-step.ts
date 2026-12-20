@@ -13,7 +13,7 @@ export async function current(store: BatchStore, ref: AttemptRef): Promise<Resul
   const batch = await store.load(ref.batchId);
   if (!batch) return failure("unknown_batch", `No batch ${ref.batchId}`);
   const attempt = batch.attempts.at(-1);
-  if (!attempt || attempt.number !== ref.attempt) return illegal(ref);
+  if (attempt?.number !== ref.attempt) return illegal(ref);
   return success({ batch, attempt });
 }
 

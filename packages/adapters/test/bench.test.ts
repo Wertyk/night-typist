@@ -1,0 +1,360 @@
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, it, onTestFinished, vi } from "vitest";
+import {
+  checkWitness,
+  fileJournal,
+  git,
+  gitWorkbench,
+  parseResult,
+  pidFile,
+  sqliteState,
+  stopTypist,
+  tirionTypist,
+  witnessCli,
+} from "../src/index.ts";
+
+function temp() {
+  const dir = mkdtempSync(join(tmpdir(), "bench-"));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+const batch = {
+  batchId: "sample-abcd1234",
+  file: "sample.py",
+  functions: [{ qualname: "C.f", complexity: 4, line: 5, annotated: false }],
+};
+const email = "crew@users.noreply.github.com";
+async function repo() {
+  const state = temp();
+  const remote = join(state, "origin");
+  mkdirSync(remote);
+  await git(remote, "init", "-b", "main");
+  writeFileSync(join(remote, batch.file), "def f(): pass\n");
+  await git(remote, "add", ".");
+  await git(remote, "-c", "user.name=test", "-c", `user.email=${email}`, "commit", "-m", "base");
+  const base = await git(remote, "rev-parse", "HEAD");
+  const bench = await gitWorkbench(state, remote, "main", email);
+  const tree = await bench.create(base, batch, 1);
+  return { base, bench, state, tree };
+}
+it("recovers a detached commit containing even unrelated edits and its exact token count", async () => {
+  const { base, bench, tree } = await repo();
+  expect(await bench.findAttempt({ batchId: batch.batchId, attempt: 1 })).toEqual({
+    worktree: tree,
+    commit: null,
+  });
+  expect((await bench.commit(tree, batch.file, 2)).changed).toBe(false);
+  writeFileSync(join(tree.path, "other"), "unrelated");
+  const usage = { input: 20, cached: 9, output: 6 };
+  const commit = await bench.commit(tree, batch.file, 17, undefined, usage);
+  expect(commit).toMatchObject({ changed: true, tokensUsed: 17, usage });
+  expect(await bench.findAttempt({ batchId: batch.batchId, attempt: 1 })).toEqual({
+    worktree: tree,
+    commit,
+  });
+  const log = await git(tree.path, "log", "-1", "--format=%an %ae %B");
+  for (const field of ["Night Typist", email, "C.f", `Batch: ${batch.batchId}`, "Attempt: 1"])
+    expect(log).toContain(field);
+  expect(log).not.toMatch(/Tirion|Omega|Witness/);
+  expect(await bench.diff(base, commit.headSha)).toContain("unrelated");
+  await bench.cleanup(tree);
+  await bench.cleanup(tree);
+  expect(existsSync(tree.path)).toBe(false);
+});
+it("rolls back a partial plan, persists receipts and cuts only a torn last line", async () => {
+  const dir = temp();
+  const db = sqliteState(dir);
+  const plan = { id: "s", startedAt: "now", planned: 1, parked: 0 };
+  const stored = {
+    ...batch,
+    state: "planned" as const,
+    attempts: [],
+    note: null,
+    decision: null,
+    pullRequest: null,
+  };
+  await expect(db.save(stored)).rejects.toThrow("Unknown batch");
+  expect(await db.load(stored.batchId)).toBeNull();
+  await expect(db.savePlan(plan, [stored, stored])).rejects.toThrow();
+  expect(await db.loadPlan("s")).toBeNull();
+  await db.savePlan(plan, [stored]);
+  await db.recordIntent("a");
+  expect(await db.lookup("a")).toMatchObject({ receipt: null });
+  await db.recordOutcome("a", { number: 42 });
+  db.close();
+  const again = sqliteState(dir);
+  await again.recordIntent("a");
+  expect(await again.lookup("a")).toMatchObject({ receipt: { number: 42 } });
+  expect(await again.list()).toEqual([stored]);
+  again.close();
+  const log = fileJournal(dir);
+  await log.append({
+    type: "batch",
+    batch: batch.batchId,
+    attempt: 1,
+    step: "typist",
+    outcome: "done",
+    evidence: { detail: "5 functions, 22 s" },
+  });
+  expect(readFileSync(join(dir, "night-shift.log"), "utf8")).toMatch(
+    /\d\d:\d\d:\d\d typist +sample-abcd1234 +attempt 1.*5 functions, 22 s/,
+  );
+});
+it("uses a configured verifier and rejects a missing project before starting a live run", async () => {
+  const dir = temp();
+  const project = join(dir, "verifier");
+  mkdirSync(project);
+  expect(() => checkWitness(project)).toThrow(/Witness/);
+  writeFileSync(
+    join(project, "pyproject.toml"),
+    '[project.scripts]\nwitness = "witness.cli:main"\n',
+  );
+  expect(checkWitness(project)).toBe(project);
+});
+it("never kills an unrelated PID and escalates for a matching process ignoring TERM", async () => {
+  const dir = temp();
+  const tree = { path: join(dir, "old-tree") };
+  const child = spawn(
+    process.execPath,
+    [
+      "-e",
+      "process.on('SIGTERM',()=>{}); console.log('ready');setTimeout(()=>{},10000)",
+      tree.path,
+    ],
+    { env: { PATH: process.env.PATH } },
+  );
+  onTestFinished(() => {
+    if (child.exitCode === null && !child.signalCode) child.kill();
+  });
+  await once(child.stdout, "data");
+  const other = { path: join(dir, "different") };
+  writeFileSync(pidFile(dir, other), String(child.pid));
+  await stopTypist(dir, other);
+  expect(child.signalCode).toBeNull();
+  const exited = once(child, "exit");
+  writeFileSync(pidFile(dir, tree), String(child.pid));
+  await stopTypist(dir, tree);
+  expect(await exited).toEqual([null, "SIGKILL"]);
+}, 15000);
+it("charges only uncached input and output from Tirion's recorded turn, never the session", () => {
+  // run1.json from night-typist-spike, stripped of text, identifiers and request details.
+  const recording = readFileSync(join(import.meta.dirname, "tirion-run1.json"), "utf8");
+  const spend = { tokensUsed: 26552, usage: { input: 150464, cached: 131434, output: 7522 } };
+  expect(parseResult(0, recording, "")).toMatchObject({ kind: "complete", ...spend });
+  const result = JSON.parse(recording);
+  result.usage.session.input_tokens += 500;
+  expect(parseResult(75, JSON.stringify(result), "")).toMatchObject({
+    kind: "unavailable",
+    ...spend,
+  });
+  result.usage.turn.cached_input_tokens = null;
+  expect(parseResult(1, JSON.stringify(result), "")).toMatchObject({
+    kind: "incomplete",
+    tokensUsed: 157986,
+    usage: { input: 150464, cached: 0, output: 7522 },
+  });
+});
+it("handles status, limits, usage and malformed replies without exposing model text", () => {
+  expect(
+    parseResult(1, '{"error":"usage_limit","retry_after_ms":4200,"cost":{"total_tokens":3}}', ""),
+  ).toEqual({ kind: "unavailable", retryAfterMs: 4200, tokensUsed: 3 });
+  expect(
+    parseResult(
+      1,
+      '{"outcome":{"status":"incomplete"},"incomplete":{"reason":"step_limit"},"final_text":"do not log"}',
+      "",
+    ),
+  ).toEqual({ kind: "incomplete", message: "step_limit", tokensUsed: 0 });
+  expect(parseResult(75, "", "offline").kind).toBe("unavailable");
+  expect(parseResult(1, '{"error":"usage limit reached"}', "").kind).toBe("unavailable");
+  expect(parseResult(1, "not json", "").kind).toBe("incomplete");
+  expect(
+    parseResult(
+      0,
+      '{"outcome":{"status":"completed"},"usage":{"input_tokens":7,"output_tokens":2}}',
+      "",
+    ),
+  ).toMatchObject({ kind: "complete", tokensUsed: 9 });
+});
+it("isolates the Typist, blocks questions and previews by absolute path without staging the checker", async () => {
+  const { state, tree, base } = await repo();
+  vi.stubEnv("PATH", `${state}:${process.env.PATH}`);
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
+  const bin = join(state, ".venv/bin");
+  mkdirSync(bin, { recursive: true });
+  const executable = (path: string, body: string) =>
+    writeFileSync(path, `#!/bin/sh\n${body}`, { mode: 0o755 });
+  executable(join(bin, "witness"), 'echo "CERTIFIED $*"');
+  executable(
+    join(state, "tirion"),
+    `test "$HOME" = "$TIRION_HOME" && test -z "$(ls -A "$HOME")" || exit 5
+ while [ "$1" != --hooks-config ]; do shift; done
+ cp "$2" '${state}/hooks.json'
+ echo '{"outcome":{"status":"completed"},"final_text":"OMITTED C.f: cannot change its default"}'`,
+  );
+  const result = await tirionTypist(state, {
+    witnessProject: state,
+    tests: ["pkg/tests", "it's a path"],
+    minPython: "3.10",
+    pythonPath: ["src"],
+  }).run("work", tree);
+  expect(result).toMatchObject({
+    kind: "complete",
+    omissions: { "C.f": "cannot change its default" },
+  });
+  const hook = JSON.parse(readFileSync(join(state, "hooks.json"), "utf8")).hooks
+    .PermissionRequest[0];
+  expect(hook.matcher).toBe("*");
+  expect(hook.hooks[0].onFailure).toBe("block");
+  const denied = spawnSync("/bin/sh", ["-c", hook.hooks[0].command], { encoding: "utf8", env: {} });
+  expect(denied.status).toBe(2);
+  expect(denied.stderr).toContain("Not allowed");
+  const check = () =>
+    spawnSync("./.typist/check", [batch.file], {
+      cwd: tree.path,
+      encoding: "utf8",
+      env: { PATH: process.env.PATH },
+    });
+  expect(check().stdout).toContain("CERTIFIED preview");
+  for (const term of [
+    "--tests pkg/tests --tests it's a path",
+    "--python-path src",
+    "--min-python 3.10",
+    "--file sample.py",
+  ])
+    expect(check().stdout).toContain(term);
+  expect(await git(tree.path, "status", "--porcelain")).toBe("");
+  executable(
+    join(bin, "witness"),
+    `if [ "$1" = preview ]; then exit 2; fi; echo '{"verdict":"needs_human","reasons":[{"code":"test","message":"ambiguous"}]}';exit 3`,
+  );
+  writeFileSync(
+    join(tree.path, batch.file),
+    "from __future__ import annotations\ndef f() -> None: pass\n",
+  );
+  expect(check().stdout).toContain("NEEDS HUMAN");
+  expect(await git(tree.path, "rev-parse", "HEAD")).toBe(base);
+}, 15000);
+it("supervises the real wrapper; neither child gets git credentials in argv or environment", async () => {
+  const { state, tree, base } = await repo();
+  const token = "private-github-value";
+  vi.stubEnv("GITHUB_TOKEN", token);
+  vi.stubEnv("PATH", `${state}:${process.env.PATH}`);
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
+  const trace = join(state, "trace");
+  const fake = (program: string, output: string, status: number) =>
+    writeFileSync(
+      join(state, program),
+      `#!/bin/sh\n(env; echo "$@") >> '${trace}'\ncat <<'EOF'\n${output}\nEOF\nexit ${status}\n`,
+      { mode: 0o755 },
+    );
+  fake("tirion", '{"outcome":{"status":"incomplete","reason":"budget"}}', 1);
+  const typist = tirionTypist(state);
+  expect(await typist.run("do work", tree)).toMatchObject({ kind: "incomplete" });
+  const cli = witnessCli({
+    repo: tree.path,
+    files: ["*.py", "more/*.py"],
+    tests: ["tests", "other"],
+    pythonPath: ["src", "more"],
+    minPython: "3.7",
+  });
+  fake(
+    "uv",
+    JSON.stringify({
+      schema_version: 1,
+      sha: base,
+      files: [
+        {
+          path: "sample.py",
+          content_hash: "hash",
+          reads_annotations: false,
+          functions: batch.functions,
+        },
+      ],
+    }),
+    0,
+  );
+  expect(await cli.survey()).toMatchObject({
+    sha: base,
+    files: [{ contentHash: "hash", readsAnnotations: false }],
+  });
+  await git(
+    tree.path,
+    "-c",
+    "user.name=test",
+    "-c",
+    `user.email=${email}`,
+    "commit",
+    "--allow-empty",
+    "-m",
+    "head",
+  );
+  const head = await git(tree.path, "rev-parse", "HEAD");
+  for (const [code, verdict] of [
+    [0, "certified"],
+    [1, "rejected"],
+    [3, "needs_human"],
+  ] as const) {
+    fake(
+      "uv",
+      JSON.stringify({
+        schema_version: 1,
+        head_sha: head,
+        base_sha: base,
+        file: batch.file,
+        verdict,
+        ast_sha256: "a",
+        file_sha256: "b",
+        min_python: "3.7",
+        any_count: 0,
+        tools: {},
+        checks: [],
+        functions: [],
+        reasons: [],
+      }),
+      code,
+    );
+    expect(await cli.certify(tree, batch.file, head)).toMatchObject({
+      headSha: head,
+      baseSha: base,
+      verdict,
+    });
+  }
+  fake("uv", "failed", 2);
+  await expect(cli.certify(tree, batch.file, head)).rejects.toThrow("witness_error");
+  fake("uv", "invalid", 1);
+  await expect(cli.survey()).rejects.toThrow("witness_error");
+  const log = readFileSync(trace, "utf8");
+  expect(log).not.toContain(token);
+  expect(log).not.toContain("GITHUB_TOKEN");
+  expect(log.match(/witness certify/g)).toHaveLength(5);
+  expect(log).toContain("--files *.py --files more/*.py");
+  expect(log).toContain("--tests tests --tests other");
+  expect(log.match(/--python-path src --python-path more/g)).toHaveLength(8);
+  for (const text of [
+    "--cd",
+    tree.path,
+    "--in-process",
+    "--prompt -",
+    "--format result-json",
+    "fail-on-ask",
+    "--no-subagents",
+    "--no-memory-auto-save",
+    "--max-model-requests 40",
+    "--timeout 600",
+    "--hooks-config",
+    `HOME=${state}/`,
+    `TIRION_HOME=${state}/`,
+    "TMPDIR=",
+    "TIRION_SETTINGS_PATH=",
+  ])
+    expect(log).toContain(text);
+}, 15000);

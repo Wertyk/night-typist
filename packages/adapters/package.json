@@ -8,6 +8,7 @@
   },
   "dependencies": {
     "@future-agi/omega-core": "catalog:",
+    "zod": "catalog:",
     "@night-typist/application": "workspace:*",
     "@night-typist/domain": "workspace:*"
   },

@@ -12,13 +12,15 @@ describe("effectKey", () => {
   });
 
   it("keeps the action in the key so each external action is idempotent on its own", () => {
-    const keys = (["push", "open_pr", "merge"] as const).map((action) =>
+    const keys = (["push", "open_pr", "close_pr", "reopen_pr", "merge"] as const).map((action) =>
       effectKey({ batchId: "batch-42", sha: SHA, action }),
     );
 
     expect(keys).toEqual([
       { ok: true, value: "nt/batch-42@0123456789ab/push" },
       { ok: true, value: "nt/batch-42@0123456789ab/open_pr" },
+      { ok: true, value: "nt/batch-42@0123456789ab/close_pr" },
+      { ok: true, value: "nt/batch-42@0123456789ab/reopen_pr" },
       { ok: true, value: "nt/batch-42@0123456789ab/merge" },
     ]);
   });
