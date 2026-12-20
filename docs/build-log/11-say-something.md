@@ -125,3 +125,17 @@ Measured with the night model on the eight groups of `.local/review/any-experime
 3. Tests for both. `analyze_code_snippet` of the sonarqube MCP server on every file this branch changes, fix what it finds. `pnpm check:all` once, `pnpm judge:plug --auto 2` once.
 
 I will run the experiment through real Tirion myself afterwards; do not start Tirion from inside Tirion. Do not write the README's submission section, I write it. Do not commit.
+
+## The experiment, repeated
+
+The table in "Review: where the `Any` came from" was one run per variant, and the old brief alone turned out to vary a lot. After the first night each variant ran up to five times with
+the night model through Tirion, on the same eight groups (`.local/review/any-experiment.py`), 1,528 requests in all:
+
+| Variant | Runs | `Any` in all places | Per run | toolz and cachetools |
+|---|---:|---:|---|---:|
+| old brief, no dispatch notes | 5 | 77 of 400 (19%) | 10%, 30%, 38%, 0%, 16% | 31 of 200 (16%) |
+| old brief with the Dispatcher's notes | 4 | 68 of 327 (21%) | 27%, 16%, 12%, 29% | 51 of 167 (31%) |
+| new advice, no notes | 5 | 2 of 389 (0.5%) | 0%, 0%, 0%, 0%, 3% | 2 of 193 (1%) |
+
+So the Dispatcher's notes made it worse in toolz and cachetools, but they were not the whole story: the old brief alone was erratic. The new advice is what made the difference, in every run. 7 of 8
+groups were certified in every run of every variant; `boltons/funcutils.py` reads annotations at run time and is rejected each time.
