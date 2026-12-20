@@ -28,6 +28,24 @@ function latestFiles(rows: Row[], events: JournalEvent[]) {
     files.set(row.file, row);
   }
 }
+// The same batch id can occur in two libraries. Use the first stop in this
+// library's journal: a later failure recording a real decision doesn't undo it.
+function separateCrewErrors(rows: Row[], events: JournalEvent[]) {
+  const stops = new Map<string, string>();
+  for (const e of events) {
+    if (e.step !== "unexpected" && e.step !== "park") continue;
+    const id = e.batch ?? e.evidence.batch;
+    if (id && !stops.has(id)) stops.set(id, e.step);
+  }
+  for (const row of rows) {
+    if (!row.cause || stops.get(row.batchId) !== "unexpected") continue;
+    row.crewError = true;
+    row.cause = null;
+    row.waiting = false;
+    row.blockers = [];
+    for (const finding of row.findings) finding.outcome = "Not merged.";
+  }
+}
 function library(source: LibrarySource, events: readonly JournalEvent[]) {
   const { name, survey, batches, archive } = source;
   const own = events.filter((e) => e.evidence.target === name);
@@ -42,6 +60,14 @@ function library(source: LibrarySource, events: readonly JournalEvent[]) {
           (b) => b.pullRequest || b.state === "parked" || b.state === "merged" || b.attempts.length,
         )
         .map((b) => evidenceRow(name, b, signatures));
+  const parked = archive
+    ? rows.filter((r) => r.waiting)
+    : batches.filter((b) => b.state === "parked");
+  const parkedIds = new Set(parked.map((b) => b.batchId));
+  separateCrewErrors(
+    rows.filter((r) => parkedIds.has(r.batchId)),
+    own,
+  );
   latestFiles(rows, own);
   const typed = rows.reduce((n, r) => n + r.typed, 0);
   const already = batches
@@ -60,7 +86,7 @@ function library(source: LibrarySource, events: readonly JournalEvent[]) {
     reconstructed: null as { baseSha: string; origin: "plan" | "first claim" } | null,
     error,
     started,
-    stats,
+    stats: archive && !archive.data ? { ...stats, parked: parked.length } : stats,
     rows,
     typed,
     before: survey?.before ?? null,
@@ -152,8 +178,14 @@ export function morningFacts(
     )
     .sort((a, b) => b.priority - a.priority);
   const errors = events
-    .filter((e) => e.type === "error" || e.step === "misconfigured")
-    .map((e) => `${e.evidence.target ?? "Shift"}: ${e.outcome}`);
+    .filter((e) => e.type === "error" || e.step === "misconfigured" || e.step === "unexpected")
+    .map((e) => {
+      const raw = `${e.evidence.target ?? "Shift"}: ${e.outcome}`;
+      if (e.step !== "unexpected") return raw;
+      const id = e.batch ?? e.evidence.batch;
+      const row = rows.find((r) => r.library === e.evidence.target && r.batchId === id);
+      return { raw, file: row?.file ?? e.evidence.file, parked: !!row?.crewError };
+    });
   for (const lib of libraries) if (lib.error) errors.push(`${lib.name}: ${lib.error}`);
   const recoveries = events.filter((e) => e.step === "resume").map((e) => e.outcome);
   return {

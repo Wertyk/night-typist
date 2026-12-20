@@ -16,7 +16,14 @@ import {
 import type { Journal, JournalEvent, StoredBatch } from "@night-typist/application";
 import { hash, localServices, prepareLocal } from "./local.ts";
 import { retryOutages } from "./outages.ts";
+import { replayServices, stopRecorded } from "./replay.ts";
 export type Config = Target;
+export type Observer = {
+  begin: (step: string, batchId: string, attempt: number) => void;
+  checkpoint: () => void;
+  exposed: () => Promise<void>;
+  stopped: (path: string) => void;
+};
 export type ShiftOptions = {
   id: string;
   state: string;
@@ -28,6 +35,7 @@ export type ShiftOptions = {
   signal: AbortSignal;
   journal?: Journal;
   deadline?: number;
+  observer?: Observer;
 };
 export type Crew = Awaited<ReturnType<typeof createCrew>>;
 export type Store = ReturnType<typeof sqliteState>;
@@ -84,9 +92,9 @@ export async function createCrew(options: ShiftOptions, store: Store) {
   if (saved && saved !== identity)
     throw new Error("Shift configuration changed; choose another shift id");
   store.put("target", identity);
-  const remote = local
+  const { remote, recording } = local
     ? await prepareLocal(state, config.base, config.recordings)
-    : `https://github.com/${config.fork}.git`;
+    : { remote: `https://github.com/${config.fork}.git`, recording: null };
   const journal: Journal = options.journal ?? fileJournal(output);
   const end =
     options.deadline ??
@@ -101,10 +109,21 @@ export async function createCrew(options: ShiftOptions, store: Store) {
   const workbench = await retry("clone", () =>
     gitWorkbench(state, remote, config.base, config.email, token),
   );
-  for (const { worktree } of workbench.entries()) await stopTypist(state, worktree);
+  for (const { worktree } of workbench.entries()) {
+    if (recording) await stopRecorded(state, worktree.path, options.observer?.stopped);
+    else await stopTypist(state, worktree);
+  }
   await workbench.restore();
   const external = local
-    ? localServices(state, config.base, workbench, inject, armed)
+    ? localServices(
+        state,
+        config.base,
+        workbench,
+        inject,
+        armed,
+        !!recording,
+        options.observer?.exposed,
+      )
     : {
         ...services(
           { ...config, witnessProject: checkWitness(config.witnessProject) },
@@ -117,6 +136,8 @@ export async function createCrew(options: ShiftOptions, store: Store) {
   return {
     ...options,
     ...external,
+    ...(recording ? await replayServices(options, store, workbench, recording) : {}),
+    recording,
     workbench,
     store,
     ledger: store,

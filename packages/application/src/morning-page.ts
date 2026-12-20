@@ -110,17 +110,17 @@ function interruptions({ time: t, recoveries }: MorningFacts, ink: Ink) {
   return notes;
 }
 type Catch = MorningFacts["catches"][number];
+function witnessStory(issue: Omit<Catch, "id">, ink: Ink) {
+  return `${ink.prose(clip(issue.message, 260))} ${ink.text(issue.outcome)} ${ink.link("Witness", certificate(issue.head))} · ${ink.pull(issue)}`;
+}
 function story(f: MorningFacts, caught: Catch, ink: Ink) {
-  const ref = caught.check === "Witness" ? certificate(caught.head) : ink.analysis(caught);
-  let where = "";
-  if (caught.check === "SonarQube") {
-    const target = f.libraries
-      .flatMap((l) => l.rows)
-      .find((r) => r.findings.some((finding) => finding.pick === caught.id));
-    const names = target ? decisionNames(target) : [];
-    where = `${ink.code(names[0] ?? caught.file)} — `;
-  }
-  return `${where}${ink.text(clip(caught.message, 260))} ${ink.text(caught.outcome)} ${ink.link(caught.check, ref)} · ${ink.pull(caught)}`;
+  if (caught.check === "Witness") return witnessStory(caught, ink);
+  const target = f.libraries
+    .flatMap((l) => l.rows)
+    .find((r) => r.findings.some((finding) => finding.pick === caught.id));
+  const names = target ? decisionNames(target) : [];
+  const where = ink.code(names[0] ?? caught.file);
+  return `${where} — ${ink.text(clip(caught.message, 260))} ${ink.text(caught.outcome)} ${ink.link(caught.check, ink.analysis(caught))} · ${ink.pull(caught)}`;
 }
 function worst(f: MorningFacts, ink: Ink, selected: Catch | undefined) {
   const rows = f.libraries.flatMap((l) => l.rows);
@@ -133,10 +133,11 @@ function worst(f: MorningFacts, ink: Ink, selected: Catch | undefined) {
     const why = top.row.cause === "debt" ? "was already too complex" : "was too complex";
     return `${ink.code(top.name)} ${why} for SonarQube. It stopped ${ink.pull(top.row)} with a ${ink.link(`complexity score of ${top.score}`, ink.analysis(top.row))}.`;
   }
-  const row = rows.find((r) => r.findings.some((issue) => !issue.pick));
+  const row = rows.find((r) => !r.crewError && r.findings.some((issue) => !issue.pick));
   if (row?.cause === "debt")
     return `SonarQube held back ${ink.pull(row)} because of existing issues in ${ink.code(row.file)}.`;
   const issue = row?.findings.find((issue) => !issue.pick);
+  if (row && issue?.check === "Witness") return witnessStory({ ...row, ...issue }, ink);
   if (row && issue)
     return `${ink.code(row.targets?.[0] ?? row.file)} — ${ink.text(clip(issue.message))} ${ink.text(issue.outcome)} ${ink.pull(row)}`;
   if (f.errors.length) return "";
@@ -167,10 +168,18 @@ function failureCounts(f: MorningFacts, ink: Ink, unexplained: number) {
   if (unexplained) summary.push(`Hints left out: ${unexplained} without a reason given.`);
   return summary.join(" ");
 }
+function explainError(error: MorningFacts["errors"][number], ink: Ink) {
+  if (typeof error === "string") return ink.text(clip(error));
+  const file = error.file ? ` (${ink.code(error.file)})` : "";
+  if (!error.parked) return `Something went wrong on our side${file}.`;
+  if (/\bENOTEMPTY\b|directory not empty/i.test(error.raw))
+    return `We lost one finished change to our own housekeeping: a temporary folder could not be removed${file}. It can be tried again.`;
+  return `An error on our side stopped work${file}. It can be tried again.`;
+}
 function wentWrong(f: MorningFacts, ink: Ink, selected: Catch | undefined, unexplained: number) {
   const { time } = f;
   const lines = [worst(f, ink, selected)].filter(Boolean);
-  const errors = f.errors.slice(0, 2).map((s) => ink.text(clip(s)));
+  const errors = f.errors.slice(0, 2).map((error) => explainError(error, ink));
   if (f.errors.length > 2)
     errors.push(ink.link(`${f.errors.length - 2} more errors`, "ledger.md#shift-record"));
   if (errors.length) lines.push(`${errors.join(" · ")} · ${ink.link("Log", "events.jsonl")}`);

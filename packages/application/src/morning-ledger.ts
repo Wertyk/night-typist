@@ -19,12 +19,15 @@ function details(row: Row, ink: Ink) {
   if (row.unknown) notes.push(`No call data for ${row.unknown}`);
   for (const f of row.findings) {
     const url = f.check === "SonarQube" ? ink.analysis(row) : certificate(f.head);
-    notes.push(`${ink.link(f.check, url)}: ${ink.text(f.message)} ${ink.text(f.outcome)}`);
+    notes.push(
+      `${ink.link(f.check, url)}: ${ink.text(f.detail || f.message)} ${ink.text(f.outcome)}`,
+    );
   }
   return notes.filter(Boolean).join(" · ");
 }
 function status(row: Row) {
   if (row.merged) return "Merged";
+  if (row.crewError) return "Crew error";
   if (row.pr?.state === "closed") return "Closed";
   return row.cause ? "Needs review" : "In progress";
 }
@@ -61,11 +64,14 @@ function requests(rows: Row[], ink: Ink) {
 function diagnostics(facts: MorningFacts, ink: Ink) {
   const { libraries, time, totals } = facts;
   const clock = localTime(time.zone);
+  const crewErrors = libraries.flatMap((l) => l.rows).filter((r) => r.crewError).length;
+  const parked = libraries.reduce((n, l) => n + l.stats.parked, 0);
   const lines = [
     "## Shift record",
     "",
     `- Merged: ${totals.merged}`,
-    `- Parked (need a decision): ${libraries.reduce((n, l) => n + l.stats.parked, 0)}`,
+    `- Parked (need a decision): ${parked - crewErrors}`,
+    ...(crewErrors ? [`- Parked (crew error): ${crewErrors}`] : []),
     `- Functions typed: ${totals.typed}`,
     `- Attempts: ${libraries.reduce((n, l) => n + l.stats.attempts, 0)}`,
     `- Tokens used: ${libraries.reduce((n, l) => n + l.stats.tokensUsed, 0)}`,
@@ -74,7 +80,8 @@ function diagnostics(facts: MorningFacts, ink: Ink) {
   for (const fact of highlights(facts))
     lines.push(`- ${ink.prose(fact.text)} ${ink.link("Source", fact.source)}`);
   for (const item of facts.recoveries) lines.push(`- ${ink.text(item)}`);
-  for (const error of facts.errors) lines.push(`- ${ink.text(error)}`);
+  for (const error of facts.errors)
+    lines.push(`- ${ink.text(typeof error === "string" ? error : error.raw)}`);
   for (const { from, to } of time.gaps)
     lines.push(
       `- No events ${clock(from)} to ${clock(to)} ${ink.text(time.zone)} (${duration(to - from)})`,

@@ -286,7 +286,11 @@ it("keeps private paths and credentials out of every public artifact and rebuilt
   for (const name of readdirSync(f.out, { recursive: true, encoding: "utf8" })) {
     if (name === "certificates") continue;
     const content = f.read(name);
-    expect(content).toContain("private.py");
+    if (name === "report.md" || name === "report.html") {
+      expect(content).toContain("examples/first.py");
+      expect(content).toContain("examples/second.py");
+      expect(content).not.toContain("private.py");
+    } else expect(content).toContain("private.py");
     for (const p of paths.filter(Boolean)) expect(content).not.toContain(p);
   }
 }, 15000);
@@ -384,6 +388,12 @@ it("drains a running step, resumes its checkpoint and ends after five unexpected
   );
   expect(await five.run()).toBe(1);
   expect(five.read("ledger.md")).toContain("unexpected_errors");
-  expect(five.read("ledger.md")).toContain("Parked (need a decision): 5");
+  expect(five.read("ledger.md")).toContain("Parked (need a decision): 0");
+  expect(five.read("ledger.md")).toContain("Parked (crew error): 5");
   expect(five.read("ledger.md")).toContain("recording missing");
+  for (const page of ["report.md", "report.html"]) {
+    expect(five.read(page)).toContain("No decisions waiting.");
+    expect(five.read(page)).toContain("It can be tried again.");
+    expect(five.read(page)).not.toContain("recording missing");
+  }
 }, 30000);

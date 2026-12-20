@@ -49,13 +49,19 @@ export function reporterOffer(facts: MorningFacts) {
     }
   }
   sentences.push(...context(facts));
-  const catches = facts.catches.map((c) => {
-    const ref = c.pr ? ` (#${c.pr.number})` : "";
-    return {
-      id: c.id,
-      text: `In \`${c.file}\`${ref}, ${c.check} found ${clip(c.message, 260)} ${c.outcome}`,
-    };
-  });
+  // Keep the mypy finding for “What went wrong”, not as an alternative to a code change.
+  const codeChanged = facts.catches.some((c) => c.reasonCode === "logic_changed");
+  const catches = facts.catches
+    .filter((c) => !codeChanged || c.reasonCode !== "mypy_error")
+    .map((c) => {
+      const ref = c.pr ? ` (#${c.pr.number})` : "";
+      const message = clip(c.message, 260);
+      const text =
+        c.check === "Witness"
+          ? `${message} ${c.outcome}${ref}`
+          : `In \`${c.file}\`${ref}, ${c.check} found ${message} ${c.outcome}`;
+      return { id: c.id, text };
+    });
   if (!sentences.length && !catches.length) sentences.push("There is no work recorded yet.");
   return { sentences, catches, highlights: standout };
 }

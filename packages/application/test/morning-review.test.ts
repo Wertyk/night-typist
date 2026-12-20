@@ -7,7 +7,190 @@ import {
   validateNote,
 } from "../src/index.ts";
 import { clip } from "../src/morning-format.ts";
+import { SHA } from "./fakes/index.ts";
 import { change, entry, largeNight, night, red } from "./morning-fixture.ts";
+
+it("reports our cleanup failure once, not as a decision or a waiting pull request", () => {
+  const b = change(8);
+  const raw = "ENOTEMPTY, Directory not empty: scratch/tree";
+  const parked: StoredBatch = {
+    ...b,
+    file: "sqlparse/sql.py",
+    state: "parked",
+    note: raw,
+    pullRequest: { ...b.pullRequest, state: "open" },
+    attempts: [],
+  };
+  const error = {
+    ...entry(1, "unexpected", raw, { target: "sqlparse" }),
+    type: "error",
+    batch: b.batchId,
+  };
+  const events = [
+    error,
+    { ...entry(2, "record", "parked", { target: "sqlparse" }), batch: b.batchId },
+  ];
+  const facts = morningFacts([{ name: "sqlparse", batches: [parked] }], events, "UTC");
+  expect(facts.totals).toMatchObject({ decisions: 0, waiting: 0 });
+  expect(facts.time.marks).toHaveLength(0);
+  expect(facts.libraries[0]?.waiting).toBe(0);
+  const { markdown, html, ledger } = renderMorning(facts);
+  expect(markdown).toContain(
+    "We lost one finished change to our own housekeeping: a temporary folder could not be removed (`sqlparse/sql.py`). It can be tried again.",
+  );
+  for (const page of [markdown, html]) {
+    expect(page).toContain("No decisions waiting.");
+    expect(page.split("Needs you")[1]?.split("What went wrong")[0]).toContain(
+      "Nothing needed from you.",
+    );
+    expect(page.split("What went wrong")[1]?.split("How far to trust")[0]).toMatch(
+      /housekeeping.*sqlparse\/sql\.py.*tried again.*events\.jsonl/,
+    );
+    expect(page).not.toMatch(/ENOTEMPTY|scratch\/tree|by hand|No failures recorded/);
+  }
+  expect(JSON.stringify(reporterOffer(facts))).not.toMatch(/ENOTEMPTY|needs a decision/);
+  expect(ledger).toContain(raw);
+  expect(ledger).not.toMatch(/Needs review|In progress|need a decision\): 1/);
+});
+
+it("uses the unexpected step, not the wording or a different library's batch, even in a public log", () => {
+  const raw = "write failure in private scratch space";
+  const info = { target: "demo", file: "part.py", reason: raw };
+  const b = change(7);
+  const events = [
+    { ...entry(1, "unexpected", raw, { target: "demo" }), type: "error", batch: b.batchId },
+    { ...entry(2, "record", "parked", info), batch: b.batchId },
+  ];
+  const facts = morningFacts(
+    [
+      { name: "demo", batches: [], archive: { certificates: new Map() } },
+      {
+        name: "other",
+        batches: [
+          { ...b, state: "parked", attempts: [], pullRequest: null, note: "Check the interface." },
+        ],
+      },
+    ],
+    events,
+    "UTC",
+  );
+  expect(facts.totals).toMatchObject({ decisions: 1, waiting: 1 });
+  const { markdown, html, ledger } = renderMorning(facts);
+  for (const page of [markdown, html]) {
+    expect(page).toContain("1 thing needs you.");
+    expect(page).toContain("Check the interface.");
+    expect(page).toMatch(/What went wrong[\s\S]*on our side.*part\.py.*tried again.*events\.jsonl/);
+    expect(page).not.toMatch(/private scratch|temporary folder/);
+  }
+  expect(ledger).toContain(raw);
+  expect(ledger).toContain("Parked (need a decision): 1");
+  expect(ledger).toContain("Parked (crew error): 1");
+});
+
+const restore =
+  "Restore the removed or changed code; only edit annotations and their supporting imports or private TypeVars.";
+function refused(n: number, code: string, message: string): StoredBatch {
+  const b = change(n);
+  const a = b.attempts[0];
+  const reasons = [{ code, message, function: b.functions[0].qualname, line: 3 }];
+  const verdict = code === "runtime_reader" ? "needs_human" : "rejected";
+  const headSha = SHA(1000 + n);
+  const first = {
+    ...a,
+    headSha,
+    gate: null,
+    certificate: { ...a.certificate, headSha, verdict, reasons },
+  } as const;
+  if (verdict === "needs_human")
+    return { ...b, attempts: [first], state: "parked", pullRequest: null };
+  return { ...b, attempts: [first, { ...a, number: 2 }] };
+}
+
+it("ranks a refused code change ahead of an earlier mypy error and tells each story once", () => {
+  const batches = [
+    refused(1, "mypy_error", "Widen the hint."),
+    refused(2, "logic_changed", restore),
+  ];
+  const facts = morningFacts([{ name: "demo", batches }], [], "UTC");
+  const offer = reporterOffer(facts);
+  expect(facts.catches.map((c) => c.file)).toEqual(["src/part_2.py", "src/part_1.py"]);
+  expect(offer.catches[0]?.text).toContain("changed code, not just hints");
+  // The Reporter must not choose the mypy message over the refused code change either.
+  expect(offer.catches.map((c) => c.id)).toEqual([facts.catches[0]?.id]);
+  expect(JSON.stringify(offer)).not.toMatch(/Restore the|Widen the/);
+  const { markdown, html, ledger } = renderMorning(facts);
+  expect(markdown).toContain(
+    "One version changed code, not just hints, in `src/part_2.py`. The Witness refused it; the second try was clean and was merged.",
+  );
+  for (const page of [markdown, html]) {
+    expect(page.split("What went wrong")[1]?.split("Catch of the night")[0]).toMatch(
+      /mypy.*part_1\.py/,
+    );
+    expect(page.split("Catch of the night")[1]).toMatch(
+      /changed code.*part_2\.py.*second try.*certificates\//,
+    );
+    expect(page.split("Catch of the night")[1]).toContain(`certificates/${SHA(1002)}.json`);
+    expect(page.match(/changed code, not just hints/g)).toHaveLength(1);
+    expect(page).not.toMatch(/Restore the|Widen the/);
+  }
+  expect(ledger).toContain(restore);
+  expect(ledger).toContain("Widen the hint.");
+});
+
+it.each([
+  ["scope", "allowed"],
+  ["syntax_error", "syntax"],
+  ["comment_changed", "comment"],
+  ["bare_annotation", "assignment"],
+  ["name_collision", "name"],
+  ["unavailable_import", "Python"],
+  ["missing_future_import", "import time"],
+  ["import_failed", "import"],
+  ["tests_failed", "test"],
+  ["runtime_reader", "at run time"],
+  ["hint_contradicted", "test"],
+  ["new_reason", "checks"],
+])(
+  "explains %s to the maintainer instead of quoting the Typist's instructions",
+  (code, description) => {
+    const instruction = "Fix this before the next submission.";
+    const facts = morningFacts(
+      [{ name: "demo", batches: [refused(3, code, instruction)] }],
+      [],
+      "UTC",
+    );
+    const { markdown, html, ledger } = renderMorning(facts);
+    for (const page of [markdown, html]) {
+      expect(page).not.toContain(instruction);
+      expect(page).toContain(description);
+      expect(page).toContain("src/part_3.py");
+      if (code === "runtime_reader") expect(page).not.toMatch(/refused it|second try/);
+    }
+    expect(ledger).toContain(instruction);
+  },
+);
+
+it("keeps the observed value, not the instruction, and does not invent a successful retry", () => {
+  const b = refused(
+    4,
+    "hint_contradicted",
+    "fn_4 returned None, but the hint says str. Correct the hint.",
+  );
+  const parked: StoredBatch = {
+    ...b,
+    state: "parked",
+    pullRequest: null,
+    attempts: b.attempts.slice(0, 1),
+  };
+  const facts = morningFacts([{ name: "demo", batches: [parked] }], [], "UTC");
+  const { markdown, html, ledger } = renderMorning(facts);
+  for (const page of [markdown, html]) {
+    expect(page).toContain("fn_4 returned None, but the hint says str.");
+    expect(page).not.toMatch(/Correct the hint|second try|was merged/);
+    expect(page).toContain("Left for review");
+  }
+  expect(ledger).toContain("Correct the hint.");
+});
 
 it("rejects borrowed sentences even with an offered name substituted", () => {
   const n = night();

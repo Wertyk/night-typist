@@ -18,6 +18,8 @@ export type Cause = keyof typeof advice;
 export type Finding = {
   kind: "rejected" | "gate" | "timeout" | "new" | "unchanged" | "human" | "retry";
   message: string;
+  detail?: string;
+  reasonCode?: string;
   head: string | null;
   check: string;
   pick: string | null;
@@ -44,6 +46,7 @@ export type Row = {
   gate: string | null;
   merged: boolean;
   waiting: boolean;
+  crewError?: boolean;
   cause: Cause | null;
   reason: string;
   findings: Finding[];
@@ -58,7 +61,12 @@ export type Row = {
 function cause(batch: StoredBatch, attempt?: AttemptRecord): Cause | null {
   if (batch.pendingGate) return "gate";
   if (batch.state !== "parked") return null;
-  if (batch.note === "reads_annotations") return "reader";
+  if (
+    batch.note === "reads_annotations" ||
+    (attempt?.certificate?.verdict === "needs_human" &&
+      attempt.certificate.reasons.some((r) => r.code === "runtime_reader"))
+  )
+    return "reader";
   if (batch.note === "pull_request_closed") return "closed";
   const gate = attempt?.gate;
   if (gate?.newIssues.length) return "new";
@@ -72,24 +80,74 @@ function outcome(batch: StoredBatch, attempt: AttemptRecord) {
   if (batch.state !== "merged") return "Not merged yet.";
   const final = batch.attempts.at(-1);
   if (!final || final.number === attempt.number) return "Merged.";
+  if (
+    attempt.certificate?.verdict === "rejected" &&
+    final.number === 2 &&
+    final.certificate?.verdict === "certified"
+  )
+    return "The Witness refused it; the second try was clean and was merged.";
   return final.number === 2
     ? "Revised and merged on the second try."
     : `Revised and merged on try ${final.number}.`;
 }
+type WitnessReason = Certificate["reasons"][number];
+function witnessPriority(reason: WitnessReason) {
+  if (reason.code === "hint_contradicted") return 4;
+  if (reason.code === "logic_changed") return 3;
+  return 1;
+}
+function witnessMessage(file: string, reason?: WitnessReason) {
+  const path = `\`${file}\``;
+  const where = reason?.function ? `\`${reason.function}\` (${path})` : path;
+  switch (reason?.code) {
+    case "logic_changed":
+      return `One version changed code, not just hints, in ${path}.`;
+    case "scope":
+      return `One version went beyond the changes allowed for ${path}.`;
+    case "syntax_error":
+      return `Python found a syntax error in ${path}.`;
+    case "comment_changed":
+      return `One version changed a comment in ${path}.`;
+    case "bare_annotation":
+      return `A new hint without an assignment could have changed how ${path} behaves.`;
+    case "name_collision":
+      return `A new name in ${path} conflicted with an existing one.`;
+    case "unavailable_import":
+      return `A new import or type in ${path} was unavailable in the oldest supported Python version.`;
+    case "missing_future_import":
+      return `Python could have evaluated a new hint in ${where} at import time.`;
+    case "import_failed":
+      return `Python could no longer import ${path}.`;
+    case "tests_failed":
+      return `A test that passed before failed after the change to ${path}.`;
+    case "mypy_error":
+      return `mypy found a new type error in ${where}.`;
+    case "runtime_reader":
+      return `Code in ${path} may read its own hints at run time.`;
+    case "hint_contradicted": {
+      const observed = reason.message.replace(/ Correct the hint\.$/, "");
+      if (observed.includes(", but the hint says ") || observed.includes("; the hint was "))
+        return `A test contradicted a hint in ${path}. ${observed}`;
+      return `A value seen in a test did not match a hint in ${where}.`;
+    }
+    default:
+      return `The proposed hints in ${path} did not pass the checks.`;
+  }
+}
 function witnessFinding(c: Certificate) {
-  const reason = c.reasons.find((r) => r.code === "hint_contradicted") ?? c.reasons[0];
-  const message = reason?.message ?? "The change did not pass the checks.";
-  const detail =
-    reason?.function && !message.includes(reason.function)
-      ? `${reason.function}: ${message}`
-      : message;
+  const reason = c.reasons.toSorted((a, b) => witnessPriority(b) - witnessPriority(a))[0];
   const human = c.verdict === "needs_human";
-  const priority = reason?.code === "hint_contradicted" ? 3 : 1;
   return {
     kind: human ? "human" : "rejected",
     check: "Witness",
-    message: detail,
-    priority: human || !reason ? 0 : priority,
+    ...(reason ? { reasonCode: reason.code } : {}),
+    message: witnessMessage(c.file, reason),
+    detail: c.reasons
+      .map((r) =>
+        r.function && !r.message.includes(r.function) ? `${r.function}: ${r.message}` : r.message,
+      )
+      .join("; "),
+    priority: human || !reason ? 0 : witnessPriority(reason),
   } as const;
 }
 function gateFinding(gate: GateResult) {
@@ -136,10 +194,17 @@ function findings(
     if (!issue) return [];
     const pick = issue.priority ? `${library}/${b.batchId}/${a.number}` : null;
     const signature = signatures.get(`${b.batchId}:${a.number}`);
-    const message = signature ? `${signature} — ${issue.message}` : issue.message;
-    return [
-      { ...issue, message, head: a.certificate?.headSha ?? null, pick, outcome: outcome(b, a) },
-    ];
+    const finding = {
+      ...issue,
+      head: a.certificate?.headSha ?? null,
+      pick,
+      outcome: outcome(b, a),
+    };
+    if (signature) {
+      if ("detail" in finding) finding.detail = `${signature} — ${finding.detail}`;
+      else finding.message = `${signature} — ${finding.message}`;
+    }
+    return [finding];
   });
 }
 function proof(batch: StoredBatch, a: AttemptRecord | undefined) {

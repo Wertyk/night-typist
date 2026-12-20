@@ -8,6 +8,7 @@
   },
   "packageManager": "pnpm@12.30.1",
   "scripts": {
+    "judge:plug": "node apps/night-shift/src/judge.ts",
     "check": "pnpm run check:biome && pnpm run check:types && pnpm run check:test",
     "check:biome": "biome check .",
     "check:types": "tsc -p tsconfig.json",

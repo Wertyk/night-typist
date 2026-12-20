@@ -7,7 +7,7 @@ import { gitFailure } from "../failures.ts";
 import { readJson, writeJson } from "../journal/index.ts";
 import { command } from "../process.ts";
 
-export async function remoteGit(cwd: string, token: string, ...args: string[]) {
+export async function gitOutput(cwd: string, token: string, args: string[]) {
   const env: Record<string, string> = {
     GIT_TERMINAL_PROMPT: "0",
     GIT_CONFIG_NOSYSTEM: "1",
@@ -23,7 +23,10 @@ export async function remoteGit(cwd: string, token: string, ...args: string[]) {
   }
   const result = await command("git", args, cwd, env);
   if (result.code !== 0) throw gitFailure(args[0] ?? "", result.code, result.stderr);
-  return result.stdout.trimEnd();
+  return result.stdout;
+}
+export async function remoteGit(cwd: string, token: string, ...args: string[]) {
+  return (await gitOutput(cwd, token, args)).trimEnd();
 }
 export function git(cwd: string, ...args: string[]) {
   return remoteGit(cwd, "", ...args);
