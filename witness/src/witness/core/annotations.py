@@ -159,28 +159,6 @@ def function_summaries(tree: ast.Module) -> list[FunctionSummary]:
     return [FunctionSummary(name, fn.lineno, fully_annotated(fn)) for name, fn in functions(tree)]
 
 
-def _annotation_is_any(node: ast.expr | None) -> bool:
-    if node is None:
-        return False
-    return isinstance(node, ast.Name) and node.id == "Any"
-
-
-def any_count(tree: ast.Module) -> int:
-    """Count explicit ``Any`` annotations (parameters, returns and assignments)."""
-
-    count = 0
-    for node in ast.walk(tree):
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            for arg in _all_parameters(node.args):
-                if _annotation_is_any(arg.annotation):
-                    count += 1
-            if _annotation_is_any(node.returns):
-                count += 1
-        elif isinstance(node, ast.AnnAssign) and _annotation_is_any(node.annotation):
-            count += 1
-    return count
-
-
 def _hint_slots(tree: ast.Module) -> dict[tuple[str, int], ast.expr]:
     """Match hint sites across added imports, shifted lines and repeated names.
 
@@ -213,16 +191,22 @@ def _hint_slots(tree: ast.Module) -> dict[tuple[str, int], ast.expr]:
     return slots
 
 
-def first_changed_hint(base: ast.Module, head: ast.Module) -> tuple[str, ast.expr] | None:
-    """Return the earliest added or modified annotation, ignoring removals."""
-
+def changed_hints(base: ast.Module, head: ast.Module) -> Iterator[tuple[str, ast.expr]]:
     before = _hint_slots(base)
-    changed = (
+    return (
         (key[0], hint)
         for key, hint in _hint_slots(head).items()
         if key not in before or not ast.compare(before[key], hint)
     )
-    return min(changed, key=lambda pair: (pair[1].lineno, pair[1].col_offset), default=None)
+
+
+def first_changed_hint(base: ast.Module, head: ast.Module) -> tuple[str, ast.expr] | None:
+    """Return the earliest added or modified annotation, ignoring removals."""
+    return min(
+        changed_hints(base, head),
+        key=lambda pair: (pair[1].lineno, pair[1].col_offset),
+        default=None,
+    )
 
 
 def enclosing_function(tree: ast.Module, line: int) -> str | None:

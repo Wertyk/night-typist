@@ -4,9 +4,15 @@ import { Misconfiguration, Outage } from "@night-typist/adapters";
 import type { Batch, Issue } from "@night-typist/domain";
 import type { Active } from "./actions.ts";
 import { type Crew, event } from "./crew.ts";
+import { noteProblem } from "./crew-notes.ts";
 import { ShiftEnded } from "./outages.ts";
 
-export type Offer = Batch & { hasTests: boolean; issues: readonly Issue[] };
+export type Offer = Batch & {
+  hasTests: boolean;
+  readsAnnotations: boolean;
+  failedBatches: readonly string[];
+  issues: readonly Issue[];
+};
 export type Review = { question: string } | { feedback: string };
 export const nightModel = "ollama:deepseek-v4.1-flash:1214-cloud";
 const safety =
@@ -80,32 +86,66 @@ export function answers(c: Crew, a: Active) {
     }
     return { accepted: true };
   }
+  async function refuse(step: string, batch: string, note: string, reason: string) {
+    await c.journal.append({
+      type: "batch",
+      step,
+      batch,
+      attempt: a.attempt,
+      outcome: "refused",
+      evidence: { note, reason, run: a.id },
+    });
+    return { accepted: false };
+  }
   function pick(batchId: unknown, brief: unknown, fallback = false) {
     if (
       answered("dispatch") ||
       !valid(batchId) ||
-      !valid(brief) ||
+      typeof brief !== "string" ||
       !a.offers?.some((o) => o.batchId === batchId)
     )
       return { accepted: false };
+    const reason = noteProblem(brief);
+    if (reason) return refuse("dispatch", batchId, brief, reason);
     a.batchId = batchId;
     a.brief = brief;
     return receipt(fallback ? "dispatch_fallback" : "dispatch", fallback ? "fallback" : "picked");
   }
   function review(answer: Review, fallback = false) {
-    if (
-      !a.review ||
-      a.review.answer ||
-      !valid("question" in answer ? answer.question : answer.feedback)
-    )
-      return { accepted: false };
+    if (!a.review || a.review.answer) return { accepted: false };
+    const note = "question" in answer ? answer.question : answer.feedback;
+    if (!fallback) {
+      const reason = noteProblem(note, a.review.fromWitness ? a.review.reasons : []);
+      if (reason) return refuse("review", a.batchId, note, reason);
+    }
     a.review.answer = answer;
     if (fallback) return receipt("review_fallback", "fallback");
     return receipt("review", "question" in answer ? "ask_human" : "send_back");
   }
   return { pick, review, answered };
 }
+// Omega can retry a whole node after a failed tool turn. Scope the revision
+// budget to the batch workflow and attempt, not to that transient turn.
+function revisions(c: Crew, a: Active) {
+  const tried = new Set<string>();
+  return async (step: string, request: Parameters<ModelProvider["generate"]>[0]) => {
+    const refused = (await c.journal.list()).filter(
+      (e) =>
+        e.step === step &&
+        e.outcome === "refused" &&
+        e.evidence.run === a.id &&
+        e.attempt === a.attempt,
+    );
+    const key = `${step}:${a.attempt}`;
+    if (refused.length > 1 || tried.has(key)) throw new Error("Note revision exhausted");
+    if (!refused.length) return request;
+    tried.add(key);
+    const content = `Please revise. ${refused[0]?.evidence.reason} Call the appropriate tool once.`;
+    return { ...request, messages: [...request.messages, { role: "user" as const, content }] };
+  };
+}
 export function workflowAgents(c: Crew, a: Active, supplied?: ModelProvider) {
+  const revise = revisions(c, a);
   let blocked: unknown;
   const { pick, review, answered } = answers(c, a);
   const live = supplied ?? (c.local ? undefined : provider(false));
@@ -114,7 +154,7 @@ export function workflowAgents(c: Crew, a: Active, supplied?: ModelProvider) {
     id: "dispatcher",
     name: "Dispatcher",
     model: id,
-    instructions: `${safety} Select one offered batch and give a short typing brief.`,
+    instructions: `${safety} Choose one offered batch. You see facts, not code. In at most 50 words say why this batch now and what to watch. Use only complexity, open SonarQube issues on these lines, tests, annotation readers and batches that failed in the same file. Never suggest types, signatures, imports, aliases, docstrings or commands. Use plain prose, no backticks or arrows.`,
     tools: [
       tool({
         name: "pick_batch",
@@ -128,19 +168,21 @@ export function workflowAgents(c: Crew, a: Active, supplied?: ModelProvider) {
     id: "reviewer",
     name: "Reviewer",
     model: id,
-    instructions: `${safety} Explain how to correct the failed hints or ask a human a specific question. You cannot approve.`,
+    instructions: `${safety} Explain the failure or ask a human a specific question in at most 50 words. You cannot approve. Name a type only if the Witness or mypy reported it in the reasons (fromWitness is true), never from the diff. No signatures, imports, aliases, docstrings, commands, backticks or arrows.`,
     tools: [
       tool({
         name: "send_back",
         description: "Return feedback",
         inputSchema: { feedback: "string" },
-        execute: ({ feedback }) => (valid(feedback) ? review({ feedback }) : { accepted: false }),
+        execute: ({ feedback }) =>
+          typeof feedback === "string" ? review({ feedback }) : { accepted: false },
       }),
       tool({
         name: "ask_human",
         description: "Request a human decision",
         inputSchema: { question: "string" },
-        execute: ({ question }) => (valid(question) ? review({ question }) : { accepted: false }),
+        execute: ({ question }) =>
+          typeof question === "string" ? review({ question }) : { accepted: false },
       }),
     ],
   });
@@ -152,11 +194,12 @@ export function workflowAgents(c: Crew, a: Active, supplied?: ModelProvider) {
       const dispatch = request.agent.id === "dispatcher";
       const step = dispatch ? "dispatch" : "review";
       if (answered(step)) return { content: "Recorded" };
+      const input = await revise(step, request);
       const source = live ?? replayProvider(c, a, dispatch);
       const result = await c
         .retry(step, async () => {
           try {
-            return await source.generate(request);
+            return await source.generate(input);
           } catch (error) {
             throw modelFailure(error);
           }

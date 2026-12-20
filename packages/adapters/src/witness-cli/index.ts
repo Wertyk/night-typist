@@ -34,8 +34,12 @@ const certificate = z.object({
   ast_sha256: z.string(),
   file_sha256: z.string(),
   any_count: z.number(),
+  new_places: z.array(z.string()).optional(),
+  new_any_places: z.array(z.string()).optional(),
   tools: z.record(z.string(), z.string()),
-  functions: z.array(fn.extend({ witnessed: z.boolean() })),
+  functions: z.array(
+    fn.extend({ witnessed: z.boolean(), any_places: z.array(z.string()).optional() }),
+  ),
   checks: z.array(z.object({ name: z.string(), status: z.enum(["passed", "failed", "skipped"]) })),
   reasons: z.array(
     z.object({
@@ -53,6 +57,7 @@ type Options = PythonOptions & {
   minPython: string;
   tests: string | string[];
   witnessProject?: string;
+  stubs?: { package: string } | undefined;
 };
 export class WitnessError extends Error {
   constructor() {
@@ -84,11 +89,15 @@ export function witnessCli(options: Options) {
       const { code, stdout, stderr } = await run(args);
       if (code === 2) {
         // Forward only the machine prerequisite, never arbitrary tool diagnostics.
-        const missing = stderr.match(
-          /^witness failed: missing Python interpreter for ([\d., ]+)$/m,
-        );
+        const missing = /^witness failed: missing Python interpreter for ([\d., ]+)$/m.exec(stderr);
         if (args[0] === "survey" && missing)
           throw new Misconfiguration(`Missing Python interpreter for ${missing[1]}.`);
+        const installed =
+          /^witness failed: (stub package [\w.-]+ is installed in the Witness environment)$/m.exec(
+            stderr,
+          );
+        if (args[0] === "survey" && installed)
+          throw new Misconfiguration(installed[1] ?? "Unexpected stub package");
         continue;
       }
       try {
@@ -114,6 +123,7 @@ export function witnessCli(options: Options) {
           ...flags("--files", options.files),
           ...roots,
           ...required,
+          ...(preflight && options.stubs ? ["--forbid-stubs", options.stubs.package] : []),
         ],
         (text, code) => {
           if (code !== 0) throw new WitnessError();
@@ -175,7 +185,12 @@ export function witnessCli(options: Options) {
             fileSha256: c.file_sha256,
             anyCount: c.any_count,
             tools: c.tools,
-            functions: c.functions,
+            ...(c.new_places && { newPlaces: c.new_places }),
+            ...(c.new_any_places && { newAnyPlaces: c.new_any_places }),
+            functions: c.functions.map(({ any_places, ...record }) => ({
+              ...record,
+              ...(any_places && { anyPlaces: any_places }),
+            })),
             reasons: c.reasons,
             checks: c.checks,
           };

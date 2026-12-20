@@ -2,6 +2,14 @@
   "targets": [
     {
       "name": "boltons",
+      "stubs": {
+        "package": "types-boltons",
+        "version": "26.2.0.20261218",
+        "sha256": [
+          "26e2ba3f1120c62940a5445c2b98181c618e580340d495c7a8267df276d04dfb",
+          "5c566dc43177f1b6aafc74faa9c14102790e2e6890bc892b2653b469f5b8572a"
+        ]
+      },
       "fork": "Wertyk/boltons",
       "base": "master",
       "project": "Wertyk_boltons",

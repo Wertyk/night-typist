@@ -28,7 +28,8 @@ def test_missing_version_cannot_certify(tmp_path: Path, monkeypatch: pytest.Monk
     code, cert, err = run_certify(repo, old, new, "pkg/mod.py", min_python=None)
     assert code == 2, (cert, err)
     assert cert is None
-    assert "interpreter" in err and "3.7" in err
+    assert "interpreter" in err
+    assert "3.7" in err
 
 
 def test_no_uv_no_evidence(monkeypatch: pytest.MonkeyPatch) -> None:

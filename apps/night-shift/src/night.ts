@@ -162,6 +162,10 @@ export async function start(options: NightOptions) {
     if (common.get("config") && common.get("config") !== identity)
       throw new Misconfiguration("Shift configuration changed; choose another shift id");
     common.put("config", identity);
+    common.put(
+      "opinionTargets",
+      config.targets.filter((t) => "stubs" in t && t.stubs),
+    );
     const deadline = common.get<number>("deadline") ?? Date.now() + options.hours * 3600000;
     common.put("deadline", deadline);
     const journal = fileJournal(output);

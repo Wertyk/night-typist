@@ -40,9 +40,26 @@ function parse(text: string) {
     return undefined;
   }
 }
-export function parseResult(code: number, stdout: string, stderr: string): TypistResult {
+function unavailable(code: number, diagnostic: string, retryAfterMs?: number) {
   if (code === 127 || code === 126)
     throw new Misconfiguration("Tirion is missing or not executable. Check PATH.");
+  if (code === 75) return true;
+  if (/http 40[13]/i.test(diagnostic))
+    throw new Misconfiguration("Typist provider denied access. Check the model settings.");
+  if (
+    /connection (?:lost|refused|reset)|dns error|timed out|http (?:5\d\d|429)|fetch failed|ECONNREFUSED|ENOTFOUND|ETIMEDOUT/i.test(
+      diagnostic,
+    )
+  )
+    throw new Outage("Typist provider unavailable", retryAfterMs);
+  return /usage[ _-]?limit|rate[ _-]?limit|quota exceeded|too many requests/i.test(diagnostic);
+}
+export function parseResult(
+  code: number,
+  stdout: string,
+  stderr: string,
+  certified = false,
+): TypistResult {
   const result = parse(stdout);
   const turn = result?.usage?.turn;
   const legacy = result?.usage ?? result?.cost;
@@ -61,29 +78,24 @@ export function parseResult(code: number, stdout: string, stderr: string): Typis
     result?.outcome?.reason ||
     result?.incomplete?.reason ||
     `Typist exited ${code}`;
-  const diagnostic = `${message} ${stderr}`;
-  if (code !== 75 && /http 40[13]/i.test(diagnostic))
-    throw new Misconfiguration("Typist provider denied access. Check the model settings.");
-  if (
-    code !== 75 &&
-    /connection (?:lost|refused|reset)|dns error|timed out|http (?:5\d\d|429)|fetch failed|ECONNREFUSED|ENOTFOUND|ETIMEDOUT/i.test(
-      diagnostic,
-    )
-  )
-    throw new Outage("Typist provider unavailable", result?.retry_after_ms);
-  if (
-    code === 75 ||
-    /usage[ _-]?limit|rate[ _-]?limit|quota exceeded|connection lost|too many requests/i.test(
-      `${message} ${stderr}`,
-    )
-  ) {
-    const retryAfterMs = result?.retry_after_ms;
+  // A saved preview gives the crew work to certify even after a timeout.
+  // Keep the paid usage and any explanations that made it into the reply.
+  const retryAfterMs = result?.retry_after_ms;
+  if (!certified && unavailable(code, `${message} ${stderr}`, retryAfterMs)) {
     return retryAfterMs === undefined
       ? { kind: "unavailable", ...spend }
       : { kind: "unavailable", ...spend, retryAfterMs };
   }
   const complete =
     code === 0 && ["complete", "completed", "success"].includes(result?.outcome?.status ?? "");
+  const anyReasons = Object.fromEntries(
+    Array.from(
+      (result?.final_text ?? "").matchAll(
+        /^ANY ([\p{L}\p{N}_.<>]+\.[\p{L}\p{N}_]+):[ \t]*(\S.*)$/gmu,
+      ),
+      (m) => [m[1], m[2]?.trim()],
+    ),
+  );
   const omissions = Object.fromEntries(
     Array.from((result?.final_text ?? "").matchAll(/^OMITTED ([\w.]+): (.+)$/gm), (m) => [
       m[1],
@@ -95,6 +107,7 @@ export function parseResult(code: number, stdout: string, stderr: string): Typis
     ...spend,
     message: message.slice(0, 500),
     ...(Object.keys(omissions).length ? { omissions } : {}),
+    ...(Object.keys(anyReasons).length ? { anyReasons } : {}),
   };
 }
 export function pidFile(state: string, tree: Worktree) {
@@ -141,9 +154,9 @@ const defaultRoom: RoomOptions = { minPython: "3.7", tests: ["tests"], pythonPat
 export function tirionTypist(state: string, options: RoomOptions = defaultRoom): CodeTypist {
   return {
     stop: (tree) => stopTypist(state, tree),
-    async run(brief, tree) {
+    async run(brief, tree, target) {
       const file = pidFile(state, tree);
-      const { hooks, env, home } = await room(state, tree.path, options);
+      const { hooks, env, home, keepCertified } = await room(state, tree.path, options, target);
       try {
         const result = await superviseTypist(
           state,
@@ -173,7 +186,11 @@ export function tirionTypist(state: string, options: RoomOptions = defaultRoom):
           ],
           env,
         );
-        return parseResult(result.exitCode, result.stdout, result.stderr);
+        return parseResult(result.exitCode, result.stdout, result.stderr, await keepCertified());
+      } catch (error) {
+        if (await keepCertified())
+          return { kind: "incomplete", message: "Kept certified preview", tokensUsed: 0 };
+        throw error;
       } finally {
         rmSync(home, { recursive: true, force: true });
       }

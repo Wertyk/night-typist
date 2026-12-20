@@ -164,9 +164,12 @@ it("keeps the complete omission reason for the ledger, not the rest of the model
   const reason = `${"The caller expects an index. ".repeat(12)}Changing that would change the code.`;
   const reply = {
     outcome: { status: "completed" },
-    final_text: `OMITTED C.f: ${reason}\nNot evidence`,
+    final_text: `OMITTED C.f: ${reason}\nNot evidence\nANY C.f.x: ${reason}\nANY C.f.return:   `,
   };
-  expect(parseResult(0, JSON.stringify(reply), "")).toMatchObject({ omissions: { "C.f": reason } });
+  expect(parseResult(0, JSON.stringify(reply), "")).toMatchObject({
+    omissions: { "C.f": reason },
+    anyReasons: { "C.f.x": reason },
+  });
 });
 it("handles status, limits, usage and malformed replies without exposing model text", () => {
   expect(
@@ -251,12 +254,80 @@ it("isolates the Typist, blocks questions and previews by absolute path without 
   expect(check().stdout).toContain("NEEDS HUMAN");
   expect(await git(tree.path, "rev-parse", "HEAD")).toBe(base);
 }, 15000);
+it.each([
+  ["bad", 0, "second"],
+  ["bad", 1, "second"],
+  ["third", 0, "third"],
+  ["bad", 75, "second"],
+  ["bad", 124, "second"],
+  ["second", 0, "second"],
+] as const)(
+  "uses the last certified file after %s with exit %i",
+  async (last, status, expected) => {
+    const { state, tree } = await repo();
+    vi.stubEnv("PATH", `${state}:${process.env.PATH}`);
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    const bin = join(state, ".venv/bin");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(
+      join(bin, "witness"),
+      `#!/bin/sh\n[ "$2" = --help ] && exit 0\nif grep -q bad sample.py; then echo REJECTED; exit 1; fi\necho CERTIFIED\n`,
+      { mode: 0o755 },
+    );
+    writeFileSync(
+      join(state, "tirion"),
+      `#!/bin/sh
+for version in first second bad; do
+  echo "$version" > sample.py
+  ./.typist/check sample.py >/dev/null
+done
+echo ${last} > sample.py
+if [ ${status} = 124 ]; then echo 'timed out' >&2; fi
+echo '{"outcome":{"status":"completed"},"usage":{"total_tokens":10},"final_text":"ANY f.return: Varies by provider"}'
+exit ${status}\n`,
+      { mode: 0o755 },
+    );
+    const result = await tirionTypist(state, {
+      witnessProject: state,
+      minPython: "3.11",
+      tests: ["tests"],
+      pythonPath: [],
+    }).run("work", tree, batch.file);
+    expect(result.kind).not.toBe("unavailable");
+    expect(result.tokensUsed).toBe(10);
+    expect(result).toMatchObject({ anyReasons: { "f.return": "Varies by provider" } });
+    expect(readFileSync(join(tree.path, batch.file), "utf8").trim()).toBe(expected);
+    expect(await git(tree.path, "status", "--porcelain")).toBe(" M sample.py");
+  },
+);
 function boltons() {
   const target = readShift(resolve("shifts/boltons.json")).targets[0];
   if (!target || "error" in target) throw new Error("invalid boltons config");
   return target;
 }
 
+it("pins only the four published stub sets and refuses unverified or unsafe requirements", () => {
+  const targets = readShift(resolve("shifts/night-1.json")).targets;
+  expect(targets.flatMap((t) => ("stubs" in t && t.stubs ? [t.stubs.package] : []))).toEqual([
+    "types-cachetools",
+    "types-jmespath",
+    "sortedcontainers-stubs",
+    "types-boltons",
+  ]);
+  const path = join(temp(), "config.json");
+  for (const invalid of [
+    { sha256: [] },
+    { sha256: ["abc"] },
+    { package: "-e ." },
+    { version: "1 --pre" },
+  ]) {
+    const t = boltons();
+    writeFileSync(path, JSON.stringify({ targets: [{ ...t, stubs: { ...t.stubs, ...invalid } }] }));
+    expect(readShift(path).targets[0]).toHaveProperty("error");
+  }
+});
 it("reserves explicit static-only coverage for boltons and rejects invalid versions", () => {
   const targets = readShift(resolve("shifts/night-1.json")).targets;
   expect(targets.filter((t) => "staticOnlyPython" in t && t.staticOnlyPython?.length)).toEqual([
@@ -311,12 +382,18 @@ it("doctor refuses a gap, then pins the same preflight paths for the room and a 
     `echo 'witness failed: missing Python interpreter for 3.13, 3.14' >&2\nexit 2`,
   );
   await expect(check()).rejects.toThrow(/3\.13, 3\.14/);
+  stub(
+    join(state, "uv"),
+    `echo 'witness failed: stub package types-boltons is installed in the Witness environment' >&2\nexit 2`,
+  );
+  await expect(check()).rejects.toThrow(/types-boltons is installed/);
   survey({ "3.14": paths["3.14"] });
   await expect(check()).rejects.toThrow(/3\.13/);
   survey(paths);
   const identity = JSON.stringify(target);
   await expect(check()).resolves.toContain(base);
   expect(JSON.stringify(target)).toBe(identity);
+  expect(readFileSync(join(state, "preflight"), "utf8")).toContain("--forbid-stubs types-boltons");
   expect(readFileSync(join(state, "preflight"), "utf8")).toContain(
     "--min-python 3.11 --static-only 3.11 --static-only 3.12",
   );
@@ -436,10 +513,19 @@ it("supervises the real wrapper; neither child gets git credentials in argv or e
         ...(code === 3
           ? { imported_versions: ["3.14"], static_only_versions: ["3.7", "3.8"] }
           : {}),
-        any_count: 0,
+        any_count: 1,
+        ...(code === 0
+          ? { new_places: ["C.f.x", "C.f.return"], new_any_places: ["C.f.return"] }
+          : {}),
         tools: {},
         checks: [],
-        functions: [],
+        functions: [
+          {
+            ...batch.functions[0],
+            witnessed: true,
+            ...(code === 0 ? { any_places: ["return"] } : {}),
+          },
+        ],
         reasons: [],
       }),
       code,
@@ -448,6 +534,13 @@ it("supervises the real wrapper; neither child gets git credentials in argv or e
       headSha: head,
       baseSha: base,
       ...(code === 3 ? { importedVersions: ["3.14"], staticOnlyVersions: ["3.7", "3.8"] } : {}),
+      ...(code === 0
+        ? {
+            newPlaces: ["C.f.x", "C.f.return"],
+            newAnyPlaces: ["C.f.return"],
+            functions: [{ anyPlaces: ["return"] }],
+          }
+        : {}),
       verdict,
     });
   }

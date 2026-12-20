@@ -33,7 +33,7 @@ from mypy.types import (
     is_named_instance,
 )
 
-Verdict = Literal["same", "wider", "narrower", "different", "open", "missing"]
+Verdict = Literal["same", "wider", "narrower", "different", "gave_up", "open", "missing"]
 
 
 @dataclass(frozen=True)
@@ -136,6 +136,7 @@ class _Rebind(TypeTranslator):
         self.files = files
         self.probe = probe
         self.partial = False
+        self.explicit_any = False
 
     def visit_type_var(self, t: TypeVarType, /) -> Type:
         # Self is a specific receiver subtype, not a hole or the class itself.
@@ -184,12 +185,13 @@ class _Rebind(TypeTranslator):
         ):
             raise _UncertainError
         self.partial = True
+        if t.type_of_any != TypeOfAny.from_omitted_generics:
+            self.explicit_any = True
         return t
 
 
-def _shape(value: Type, files: dict[str, MypyFile]) -> tuple[Type, bool]:
+def _shape(value: Type, common: _Rebind) -> tuple[Type, bool]:
     """Preserve definite structure, replacing ordinary type variables with wildcards."""
-    common = _Rebind(files)
     normalized = value.accept(common)
     variables = {v.id for v in get_all_type_vars(normalized) if not v.id.is_self()}
     if variables:
@@ -216,11 +218,14 @@ def _relation(left: Type, right: Type, files: dict[str, MypyFile]) -> Verdict:
 
 
 def _judge_in_graph(ours: _Hint, theirs: _Hint, files: dict[str, MypyFile]) -> Verdict:
-    left, ours_partial = _shape(ours.value, files)
-    right, theirs_partial = _shape(theirs.value, files)
+    source = _Rebind(files)
+    left, ours_partial = _shape(ours.value, source)
+    right, theirs_partial = _shape(theirs.value, _Rebind(files))
     if theirs_partial:
         # Overlap accounts for inheritance and checks concrete siblings of holes.
         return "open" if is_overlapping_types(left, right) else "different"
+    if source.explicit_any:
+        return "gave_up"
     if ours_partial or (ours.predicate and left != right):
         return "different"
     return _relation(left, right, files)

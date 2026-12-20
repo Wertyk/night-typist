@@ -1,8 +1,16 @@
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { scriptedModel } from "@future-agi/omega-core/testing";
-import { fileJournal, git, sqliteState, writeJson } from "@night-typist/adapters";
+import { acquireLock, fileJournal, git, sqliteState, writeJson } from "@night-typist/adapters";
 import { morningFacts, renderMorning } from "@night-typist/application";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { main } from "../src/cli.ts";
@@ -311,6 +319,202 @@ it.each(["plan", "claim"])(
   15000,
 );
 
+async function mergedFixture() {
+  const f = setup(),
+    state = join(f.root, ".local/test"),
+    repo = join(state, "demo/repo");
+  mkdirSync(repo);
+  await git(repo, "init", "-b", "main");
+  const commit = async (text: string) => {
+    writeFileSync(join(repo, "example.py"), text);
+    await git(repo, "add", ".");
+    await git(
+      repo,
+      "-c",
+      "user.name=test",
+      "-c",
+      "user.email=test@localhost",
+      "commit",
+      "-m",
+      "test",
+    );
+    return git(repo, "rev-parse", "HEAD");
+  };
+  const base = await commit("def example(x): return x\n");
+  const head = await commit("from typing import Any as A\ndef example(x: A) -> int: return x\n");
+  const later = await commit("def example(x: str) -> str: return x\n");
+  const certificate = {
+    schemaVersion: 1,
+    headSha: head,
+    baseSha: base,
+    verdict: "certified" as const,
+    file: "example.py",
+    minPython: "3.11",
+    anyCount: 0,
+    tools: {},
+    astSha256: "x",
+    fileSha256: "y",
+    reasons: [],
+    functions: [{ qualname: "example", annotated: true, witnessed: true, line: 2 }],
+    checks: [
+      "scope",
+      "syntax",
+      "same_program",
+      "comments",
+      "mypy",
+      "tests",
+      "runtime_evidence",
+    ].map((name) => ({ name, status: "passed" as const })),
+  };
+  const pr = {
+    number: 1,
+    url: "local:1",
+    state: "merged" as const,
+    headSha: head,
+    baseSha: base,
+    mergeReceipt: head,
+  };
+  const batch = {
+    batchId: "x",
+    file: "example.py",
+    functions: [{ qualname: "example", line: 1, complexity: 1, annotated: false }],
+    state: "merged" as const,
+    pullRequest: pr,
+    attempts: [
+      { number: 1, baseSha: base, headSha: head, certificate, reason: null, tokensUsed: 0 },
+    ],
+    decision: null,
+    note: null,
+  };
+  await f.store.savePlan({ id: "test", startedAt: "then", baseSha: base, planned: 1, parked: 0 }, [
+    batch,
+  ]);
+  await f.journal.append({
+    ...shiftEvent("record", "merged", { target: "demo", headSha: head }),
+    batch: "x",
+  });
+  const stubs = { package: "types-demo", version: "1.0", sha256: ["a".repeat(64)] };
+  const target = {
+    name: "demo",
+    project: "org_demo",
+    fork: "org/demo",
+    base: "main",
+    files: ["*.py"],
+    tests: ["tests"],
+    pythonPath: ["."],
+    minPython: "3.11",
+    maxFunctions: 2,
+    stubs,
+  };
+  const common = sqliteState(state);
+  common.put("opinionTargets", [target]);
+  common.close();
+  return { ...f, state, repo, head, base, later, stubs };
+}
+
+it("recounts legacy certificates from the merged file, including for a frozen summary", async () => {
+  const f = await mergedFixture();
+  const facts = morningFacts(
+    [{ name: "demo", batches: await f.store.list() }],
+    await f.journal.list(),
+    "UTC",
+  );
+  await f.journal.append(shiftEvent("end_shift", "complete"));
+  await f.journal.append(shiftEvent("summary", "reported", { report: JSON.stringify({ facts }) }));
+  expect(await main(["report", "--shift", "test"], f.root)).toBe(0);
+  expect(f.read("report.md")).toContain("1 of 2 new hints say `Any`");
+  expect(f.read("ledger.md")).toContain("Any without a reason: example.x");
+  expect(await git(f.repo, "rev-parse", "HEAD")).toBe(f.later);
+});
+
+it("opens the answer key only after the shift and compares a disposable checkout of the last merge", async () => {
+  const f = await mergedFixture();
+  const call = () => main(["second-opinion", "--shift", "test"], f.root);
+  await expect(call()).rejects.toThrow(/finished shift/);
+  await f.journal.append(shiftEvent("end_shift", "complete"));
+  await f.journal.append(shiftEvent("summary", "reported", { report: "{}" }));
+  const unlock = acquireLock(f.state);
+  try {
+    await expect(call()).rejects.toThrow(/locked/);
+  } finally {
+    unlock();
+  }
+  expect(existsSync(join(f.root, ".local/stubs"))).toBe(false);
+  const place = {
+    file: "example.py",
+    qualname: "example",
+    line: 2,
+    place: "x",
+    ours: "A",
+    theirs: "Hashable",
+    verdict: "gave_up",
+  };
+  const comparison = {
+    schema_version: 1,
+    base: f.base,
+    head: f.head,
+    stubs: { package: f.stubs.package, version: "1.0" },
+    totals: { same: 0, wider: 0, narrower: 0, different: 0, gave_up: 1, open: 0, missing: 0 },
+    places: [place],
+  };
+  const trace = join(f.root, "trace");
+  const fake = (data: unknown) =>
+    writeFileSync(
+      join(f.root, "uv"),
+      `#!/bin/sh
+case "$1" in
+ pip) echo "$*" >> '${trace}'; while [ "$1" != -r ]; do shift; done; cat "$2" >> '${trace}';;
+ *) echo "$*" >> '${trace}'; echo '${JSON.stringify(data)}';;
+esac\n`,
+      { mode: 0o755 },
+    );
+  vi.stubEnv("PATH", `${f.root}:${process.env.PATH}`);
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
+  writeFileSync(join(f.root, "uv"), "#!/bin/sh\necho 'hash mismatch' >&2\nexit 1\n", {
+    mode: 0o755,
+  });
+  await expect(call()).rejects.toThrow(/verify pinned stubs.*hash mismatch/);
+  fake({ ...comparison, head: f.later });
+  await expect(call()).rejects.toThrow(/comparison/);
+  expect(existsSync(join(f.out, "second-opinion/demo.json"))).toBe(false);
+  fake(comparison);
+  expect(await call()).toBe(0);
+  const commands = readFileSync(trace, "utf8");
+  for (const term of [
+    "--require-hashes",
+    "--no-deps",
+    "--only-binary :all:",
+    `--target ${f.root}/.local/stubs/`,
+    `types-demo==1.0 --hash=sha256:${"a".repeat(64)}`,
+    `--base ${f.base}`,
+    `--head ${f.head}`,
+    "--files *.py",
+    "--min-python 3.11",
+  ])
+    expect(commands).toContain(term);
+  expect(JSON.parse(f.read("second-opinion/demo.json"))).toEqual(comparison);
+  expect(await git(f.repo, "rev-parse", "HEAD")).toBe(f.later);
+  vi.unstubAllEnvs();
+  await main(["report", "--shift", "test"], f.root);
+  expect(f.read("report.md")).toContain("People have written types");
+  expect(f.read("ledger.md")).toContain("Hashable");
+  writeJson(join(f.out, "second-opinion/demo.json"), { ...comparison, base: f.later });
+  await main(["report", "--shift", "test"], f.root);
+  expect(f.read("report.md")).not.toContain("People have written types");
+});
+
+it("uses explicit post-shift pins for old plans and skips targets without a merge", async () => {
+  const { root, journal } = setup();
+  const call = (id: string) =>
+    main(["second-opinion", "--shift", id, "--config", "config.json"], root);
+  await expect(call("unknown")).rejects.toThrow("Unknown shift");
+  await journal.append(shiftEvent("summary", "reported", { report: "{}" }));
+  writeFileSync(join(root, "config.json"), readFileSync("shifts/night-1.json"));
+  expect(await call("test")).toBe(0);
+  expect(existsSync(join(root, ".local/stubs"))).toBe(false);
+});
 it("keeps counts unknown when the recorded base isn't available locally", async () => {
   const { root, store, read } = setup();
   const repo = join(root, ".local/test/demo/repo");

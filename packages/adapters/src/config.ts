@@ -31,6 +31,13 @@ export const recordedTarget = z
     { path: ["staticOnlyPython"], message: "Must be within the promised Python versions" },
   );
 const target = recordedTarget.safeExtend({
+  stubs: z
+    .object({
+      package: z.string().regex(/^[a-zA-Z0-9][\w.-]*$/),
+      version: z.string().regex(/^\d[\w.+-]*$/),
+      sha256: z.array(z.string().regex(/^[a-f0-9]{64}$/i)).nonempty(),
+    })
+    .optional(),
   email: z
     .string()
     .regex(/^[\w.+-]+@users\.noreply\.github\.com$/)
@@ -39,6 +46,7 @@ const target = recordedTarget.safeExtend({
   recordings: z.string().optional(),
   witnessProject: z.string().default("witness"),
 });
+export const opinionTargets = z.array(target);
 export type Target = z.infer<typeof target> & PythonOptions;
 export type ShiftConfig = {
   tokenBudget: number;

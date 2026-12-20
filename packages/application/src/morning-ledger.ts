@@ -3,6 +3,7 @@ import { certificate, format, type Ink } from "./morning-format.ts";
 import { highlights } from "./morning-highlights.ts";
 import type { Row } from "./morning-rows.ts";
 import { duration, localTime } from "./morning-time.ts";
+import { opinionLedger } from "./second-opinion.ts";
 
 function proof(row: Row, ink: Ink) {
   const links = [];
@@ -16,6 +17,11 @@ function details(row: Row, ink: Ink) {
   if (names?.length) notes.push(`Hints: ${ink.text(names.join(", "))}`);
   if (row.tries > 1) notes.push(`${row.tries} tries`);
   if (row.omitted.length) notes.push(`Left out: ${ink.text(row.omitted.join("; "))}`);
+  if (row.newHints !== undefined) notes.push(`New hints: ${row.newHints}`);
+  if (row.anyReasons?.length)
+    notes.push(`Kept as Any on purpose: ${ink.text(row.anyReasons.join("; "))}`);
+  const missing = row.anyPlaces?.filter((p) => !row.anyReasons?.some((r) => r.startsWith(`${p}:`)));
+  if (missing?.length) notes.push(`Any without a reason: ${ink.text(missing.join(", "))}`);
   if (row.unknown) notes.push(`No call data for ${row.unknown}`);
   for (const f of row.findings) {
     const url = f.check === "SonarQube" ? ink.analysis(row) : certificate(f.head);
@@ -103,6 +109,7 @@ function diagnostics(facts: MorningFacts, ink: Ink) {
         `- Opening survey ${survey} by the Witness at ${ink.text(baseSha.slice(0, 8))} (${ink.text(origin)}).`,
       );
     }
+    if (lib.opinion) lines.push("", ...opinionLedger(lib.name, lib.opinion, ink));
     if (usage)
       lines.push(
         `- Input tokens: ${usage.input}`,
@@ -142,7 +149,7 @@ export function renderLedger(facts: MorningFacts) {
   const sections = [
     "# Night shift ledger",
     "[Morning report](report.md) · [Raw events](events.jsonl)",
-    "Hinted and seen count new hints in merged pull requests. Any counts the last merged version of each file, not each revision. A dash means not counted.",
+    "Hinted and seen count functions in merged pull requests. Any counts new signature places where available; older rows without a new hint count show the last whole-file count, excluded from the new-hint total. A dash means not counted.",
     requests(rows, ink),
     "## Decisions",
     facts.groups

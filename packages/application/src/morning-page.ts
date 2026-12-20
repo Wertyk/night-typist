@@ -7,6 +7,7 @@ import { omissions } from "./morning-omissions.ts";
 import { nightStrip } from "./morning-strip.ts";
 import { pageStyles } from "./morning-style.ts";
 import { duration, localTime } from "./morning-time.ts";
+import { opinionSummary } from "./second-opinion.ts";
 
 type Section = { heading: string; lines: string[]; table?: string };
 function headline({ totals: t }: MorningFacts) {
@@ -201,6 +202,20 @@ function wentWrong(f: MorningFacts, ink: Ink, selected: Catch | undefined, unexp
     );
   return lines;
 }
+function precision(f: MorningFacts, ink: Ink) {
+  const rows = f.libraries
+    .flatMap((l) => l.rows)
+    .filter((row) => row.merged && row.newHints !== undefined);
+  if (!rows.length) return "Counts of new hints using Any are unavailable.";
+  const places = rows.reduce((n, r) => n + (r.newHints ?? 0), 0);
+  const any = rows.reduce((n, r) => n + (r.any ?? 0), 0);
+  const explained = rows.reduce((n, r) => n + (r.anyReasons?.length ?? 0), 0);
+  const scope =
+    rows.length === f.totals.merged
+      ? ""
+      : `Across ${rows.length} of ${f.totals.merged} merges with counts, `;
+  return `${scope}${any} of ${places} new hints say ${ink.code("Any")}, which checks nothing; for ${explained} the crew says why.`;
+}
 function trust(f: MorningFacts, ink: Ink) {
   const { totals: t } = f;
   if (!t.merged) return [`No merged changes to verify. ${ink.link("Check record", "ledger.md")}`];
@@ -216,7 +231,7 @@ function trust(f: MorningFacts, ink: Ink) {
   if (unseen.length > 10) names.push(ink.link(`${unseen.length - 10} more`, "ledger.md"));
   const lines = [
     `Only annotations changed: proven for ${scope} merged pull ${t.merged === 1 ? "request" : "requests"} (${proof} · ${ink.link("all evidence", "ledger.md")}).`,
-    `Real values passed through ${t.seen} of ${t.typed} newly hinted functions in tests. ${ink.link("Any", "ledger.md")}: ${t.any} in the last certified versions of changed files.`,
+    `Real values passed through ${t.seen} of ${t.typed} newly hinted functions in tests. ${precision(f, ink)}`,
   ];
   if (unseen.length) {
     const checks =
@@ -253,6 +268,8 @@ function sections(f: MorningFacts, note: Handover, ink: Ink): Section[] {
   if (left.deliberate)
     result.push({ heading: "Left alone on purpose", lines: leftAlone(left, ink) });
   result.push({ heading: "How far to trust this", lines: trust(f, ink) });
+  const opinions = opinionSummary(f, ink);
+  if (opinions.length) result.push({ heading: "A second opinion", lines: opinions });
   const rows = f.libraries.slice(0, 8).map((l) => progress(l, ink));
   const lines = [
     "Functions with hints before and after · Pull requests merged · Waiting for review · Functions left",

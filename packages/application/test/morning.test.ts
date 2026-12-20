@@ -29,6 +29,43 @@ it("stores the opening survey atomically, including existing hints and files tha
   expect((await crew.store.loadPlan("night"))?.baseSha).toBe(SHA(0));
   expect(crew.journal.events[0]?.evidence).toMatchObject({ before: "2", total: "4" });
 });
+it("ranks at most three distinct examples; gave up counts against us, not as different", () => {
+  const base = { file: "lib.py", line: 12, place: "x", ours: "str", theirs: "bytes" };
+  const places = [
+    { ...base, qualname: "other", verdict: "different" as const },
+    { ...base, qualname: "w", verdict: "wider" as const },
+    {
+      ...base,
+      qualname: "FilePerms.from_path",
+      theirs: "StrOrBytesPath",
+      verdict: "narrower" as const,
+    },
+    { ...base, qualname: "key", verdict: "gave_up" as const, ours: "Any", theirs: "Hashable" },
+    { ...base, qualname: "<script>", verdict: "open" as const },
+  ];
+  const opinion = {
+    base: SHA(0),
+    head: SHA(1),
+    stubs: { package: "types-demo", version: "1" },
+    totals: { same: 0, wider: 1, narrower: 1, different: 1, open: 1, missing: 0, gave_up: 1 },
+    places,
+  };
+  const facts = morningFacts([{ name: "demo", batches: [change(1)], opinion }], [], "UTC");
+  const { markdown, html, ledger } = renderMorning(facts);
+  for (const page of [markdown, html]) {
+    expect(page).toContain("The crew never saw them tonight");
+    expect(page).toContain(
+      "Both are definite in 3 places: 0 the same, 1 wider, 1 narrower, 1 different.",
+    );
+    expect(page).toContain("gave up on 1");
+    expect(page).toContain("FilePerms.from_path");
+    expect(page).toContain("Hashable");
+    expect(page).not.toContain("`w`");
+  }
+  expect(ledger).toContain("second-opinion/demo.json");
+  expect(ledger).toContain("&lt;script&gt;");
+  expect(ledger).toContain("wider");
+});
 function mixed() {
   const n = night();
   return morningFacts(n.sources, n.events, "UTC", n.crashes);
@@ -150,6 +187,41 @@ it("agrees with all 300 recorded merges, the ledger and both compact reports", (
   expect(rendered.html).toContain("size: A4");
   expect(rendered.markdown.split("\n").length).toBeLessThanOrEqual(80);
   expect(renderMorning(JSON.parse(JSON.stringify(facts)))).toEqual(rendered);
+});
+it("counts each newly occupied place including partial signatures, not the file or model claims", () => {
+  const batches = [1, 2].map((n) => {
+    const b = change(n),
+      a = b.attempts[0],
+      file = "same.py",
+      key = `fn_${n}.x`;
+    return {
+      ...b,
+      file,
+      attempts: [
+        {
+          ...a,
+          anyReasons: { [key]: "From a plugin <x>", unrelated: "ignore me" },
+          certificate: {
+            ...a.certificate,
+            file,
+            anyCount: 99,
+            newPlaces: [key, `fn_${n}.return`],
+            newAnyPlaces: n === 1 ? [key] : [key, `fn_${n}.return`],
+          },
+        },
+      ],
+    };
+  });
+  const facts = morningFacts([{ name: "lib", batches }], [], "UTC");
+  const report = renderMorning(facts);
+  expect(facts.totals.any).toBe(3);
+  for (const page of [report.markdown, report.html]) {
+    expect(page).toContain("3 of 4 new hints say");
+    expect(page).toContain("which checks nothing; for 2 the crew says why.");
+  }
+  expect(report.ledger).toContain("Kept as Any on purpose: fn_1.x: From a plugin &lt;x&gt;");
+  expect(report.ledger).toContain("fn_2.return");
+  expect(report.ledger).not.toContain("ignore me");
 });
 it("does not sum whole-file Any on consecutive edits, count omitted hints or vouch for a different head", () => {
   const first = change(1),

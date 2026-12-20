@@ -78,7 +78,7 @@ describe("refreshing dispatcher facts", () => {
         expect(refreshed).toMatchObject({ ok: false, error: { code: "wrong_commit" } });
       else if (kind === "partial")
         expect(refreshed).toMatchObject({
-          value: [{ batchId, functions: [{ qualname: "g", line: 18 }] }],
+          value: [{ batchId, readsAnnotations: false, functions: [{ qualname: "g", line: 18 }] }],
         });
       else
         expect(await d.store.load(batchId)).toMatchObject({

@@ -32,7 +32,7 @@ from witness.checks import (
     run_recorder,
     run_tests,
 )
-from witness.checks.git import resolve_inside
+from witness.checks.git import resolve_commit, resolve_inside
 from witness.checks.imports import ImportMatrix, compare_imports
 from witness.checks.preview import preview_commit
 from witness.checks.recorder import Violation
@@ -42,7 +42,6 @@ from witness.core import (
     added_names,
     all_names,
     annotation_reader_findings,
-    any_count,
     ast_sha256,
     classify_addition,
     comment_list,
@@ -56,6 +55,7 @@ from witness.core import (
     strip_annotations,
 )
 from witness.core.annotations import first_changed_hint
+from witness.core.hints import hint_delta
 from witness.core.names import genuine_typing_binding, import_bindings, is_future_annotations
 from witness.core.readers import postponement_findings
 from witness.core.syntax import Source, preserved_preamble
@@ -606,10 +606,12 @@ def certify(args: argparse.Namespace) -> Certificate:
     base_tree, head_tree = trees
 
     additions = _check_same_program(base_tree, head_tree, min_python, checks, reasons)
+    hints = hint_delta(base_tree, head_tree)
+    for line, message in hints.unknown:
+        reasons.append(Reason("unknown_name", message, line, enclosing_function(head_tree, line)))
     _check_runtime_readers(base_tree, head_tree, reasons, repo, paths, additions)
 
     summaries = function_summaries(head_tree)
-    count = any_count(head_tree)
     witnessed, versions = _run_evidence_checks(
         repo, paths, base, head_tree, checks, reasons, matrix, additions
     )
@@ -620,6 +622,7 @@ def certify(args: argparse.Namespace) -> Certificate:
             line=s.line,
             annotated=s.annotated,
             witnessed=s.qualname in witnessed,
+            any_places=hints.any_places[s.line],
         )
         for s in summaries
     ]
@@ -627,8 +630,19 @@ def certify(args: argparse.Namespace) -> Certificate:
     verdict = decide_verdict(checks, reasons)
 
     certificate = _certificate(
-        args, head_bytes, verdict, checks, reasons, min_python, functions, count, head_tree
+        args,
+        head_bytes,
+        verdict,
+        checks,
+        reasons,
+        min_python,
+        functions,
+        hints.any_count,
+        head_tree,
     )
+    certificate.new_places = hints.new_places
+    certificate.new_any_places = hints.new_any_places
+    certificate.advice = hints.advice()
     certificate.imported_versions = versions
     certificate.static_only_versions = list(matrix.static_only)
     return certificate
@@ -663,21 +677,28 @@ def _certificate(
     )
 
 
+def _print_reasons(certificate: Certificate) -> None:
+    lines = {fn.qualname: fn.line for fn in certificate.functions}
+    for reason in certificate.reasons:
+        line = reason.line or lines.get(reason.function or "")
+        where = certificate.file
+        if line is not None:
+            where += f":{line}"
+        if reason.function:
+            where += f" in {reason.function}"
+        print(" ".join(f"{where}: {reason.message}".splitlines()))
+
+
 def _print_preview(certificate: Certificate | None) -> int:
     if certificate is None:
         print("NOTHING CHANGED")
         code = 1
     else:
         print(certificate.verdict.replace("_", " ").upper())
-        lines = {fn.qualname: fn.line for fn in certificate.functions}
-        for reason in certificate.reasons:
-            line = reason.line or lines.get(reason.function or "")
-            where = certificate.file
-            if line is not None:
-                where += f":{line}"
-            if reason.function:
-                where += f" in {reason.function}"
-            print(" ".join(f"{where}: {reason.message}".splitlines()))
+        if certificate.verdict == "certified":
+            for remark in certificate.advice:
+                print(remark)
+        _print_reasons(certificate)
         code = _EXIT_CODES[certificate.verdict]
     print("This is a preview. The commit will be judged again.")
     return code
@@ -700,6 +721,10 @@ def preview(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="witness")
     subparsers = parser.add_subparsers(dest="command", required=True)
+    hints_parser = subparsers.add_parser("hints", help="count new signature places at a merge")
+    hints_parser.add_argument("--repo", type=Path, required=True)
+    hints_parser.add_argument("--head", required=True)
+    hints_parser.add_argument("--file", required=True)
     certify_parser = subparsers.add_parser("certify", help="certify one file change")
     compare_parser = subparsers.add_parser("compare", help="compare new hints with published stubs")
     compare_parser.add_argument("--stubs", type=Path, required=True)
@@ -719,6 +744,7 @@ def build_parser() -> argparse.ArgumentParser:
         )
     survey_parser = subparsers.add_parser("survey", help="list functions in the checked-out commit")
     survey_parser.add_argument("--repo", required=True)
+    survey_parser.add_argument("--forbid-stubs", action="append", default=[])
     for command in (survey_parser, compare_parser):
         command.add_argument("--files", action="append", required=True, metavar="GLOB")
     survey_parser.add_argument(
@@ -751,6 +777,23 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _check_environment(packages: list[str]) -> None:
+    for package in packages:
+        try:
+            metadata.distribution(package)
+        except metadata.PackageNotFoundError:
+            continue
+        raise WitnessError(f"stub package {package} is installed in the Witness environment")
+
+
+def _merged_hints(repo: Path, head: str, file: str) -> dict[str, list[str]]:
+    sha = resolve_commit(repo, head)
+    before = ast.parse(file_at(repo, sha + "^", file))
+    after = ast.parse(file_at(repo, sha, file))
+    delta = hint_delta(before, after)
+    return {"new_places": delta.new_places, "new_any_places": delta.new_any_places}
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -770,7 +813,11 @@ def main(argv: list[str] | None = None) -> int:
             )
             print(json.dumps(report, indent=2))
             return 0
+        if args.command == "hints":
+            print(json.dumps(_merged_hints(args.repo, args.head, args.file)))
+            return 0
         if args.command == "survey":
+            _check_environment(args.forbid_stubs)
             matrix = None
             if args.min_python or args.interpreter or args.static_only:
                 matrix = ImportMatrix.parse(

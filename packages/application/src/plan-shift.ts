@@ -11,8 +11,9 @@ export type PlanShiftDeps = {
   readonly hasher: Hasher;
 };
 
-function refreshed(batch: StoredBatch, survey: Survey): StoredBatch {
-  const file = survey.files.find((f) => f.path === batch.file);
+type FileFacts = Survey["files"][number];
+
+function refreshed(batch: StoredBatch, file: FileFacts | undefined): StoredBatch {
   const current = batch.functions.map((fn) =>
     file?.functions.find((f) => f.qualname === fn.qualname),
   );
@@ -35,11 +36,13 @@ export async function refreshPlan(
   const survey = await deps.surveyor.survey();
   if (survey.sha !== sha) return failure("wrong_commit", "Survey is not for the current base");
   const planned = (await deps.store.list()).filter((b) => b.state === "planned").slice(0, 4);
-  const available: StoredBatch[] = [];
+  const available: (StoredBatch & Pick<FileFacts, "readsAnnotations">)[] = [];
   for (const batch of planned) {
-    const updated = refreshed(batch, survey);
+    const file = survey.files.find((f) => f.path === batch.file);
+    const updated = refreshed(batch, file);
     if (updated.state === "planned" || batch.batchId === active) await deps.store.save(updated);
-    if (updated.state === "planned") available.push(updated);
+    if (file && updated.state === "planned")
+      available.push({ ...updated, readsAnnotations: file.readsAnnotations });
   }
   return success(available);
 }

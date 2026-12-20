@@ -21,6 +21,7 @@ REJECTION_CODES = frozenset(
         "bare_annotation",
         "logic_changed",
         "name_collision",
+        "unknown_name",
         "unavailable_import",
         "missing_future_import",
         "import_failed",
@@ -98,6 +99,7 @@ class FunctionRecord:
     line: int
     annotated: bool
     witnessed: bool
+    any_places: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -105,6 +107,7 @@ class FunctionRecord:
             "line": self.line,
             "annotated": self.annotated,
             "witnessed": self.witnessed,
+            "any_places": self.any_places,
         }
 
 
@@ -122,6 +125,9 @@ class Certificate:
     min_python: str
     functions: list[FunctionRecord] = field(default_factory=list)
     any_count: int = 0
+    new_places: list[str] = field(default_factory=list)
+    new_any_places: list[str] = field(default_factory=list)
+    advice: list[str] = field(default_factory=list)
     checks: list[Check] = field(default_factory=list)
     reasons: list[Reason] = field(default_factory=list)
     tools: dict[str, str] = field(default_factory=dict)
@@ -140,6 +146,8 @@ class Certificate:
             "min_python": self.min_python,
             "functions": [fn.to_dict() for fn in self.functions],
             "any_count": self.any_count,
+            "new_places": self.new_places,
+            "new_any_places": self.new_any_places,
             "checks": [check.to_dict() for check in self.checks],
             "reasons": [reason.to_dict() for reason in self.reasons],
             "tools": self.tools,

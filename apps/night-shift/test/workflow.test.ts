@@ -18,6 +18,7 @@ import { expect, it, onTestFinished, vi } from "vitest";
 import { type Active, actions, load, unwrap } from "../src/actions.ts";
 import * as agents from "../src/agents.ts";
 import { createCrew } from "../src/crew.ts";
+import { noteProblem } from "../src/crew-notes.ts";
 import { runTarget } from "../src/index.ts";
 import { retryOutages, ShiftEnded } from "../src/outages.ts";
 import { workflowRun } from "../src/workflow.ts";
@@ -193,11 +194,13 @@ it("retains specific explanations through a lost annotation receipt and never re
   vi.spyOn(c.typist, "run").mockImplementation(async (...args) => ({
     ...(await run(...args)),
     omissions: { f: "No valid hint" },
+    anyReasons: { "f.x": "Protocol is dynamic" },
   }));
   vi.spyOn(c.store, "save").mockRejectedValueOnce(new Error("lost receipt"));
   await expect(op.annotate()).rejects.toThrow("lost receipt");
   await op.annotate();
   expect((await batch()).attempts[0]?.omissions).toEqual({ f: "No valid hint" });
+  expect((await batch()).attempts[0]?.anyReasons).toEqual({ "f.x": "Protocol is dynamic" });
   expect(c.typist.run).toHaveBeenCalledOnce();
   const signature = `f(${Array.from({ length: 25 }, (_, i) => `arg${i}: int`).join(", ")}) -> str`;
   active.review = { attempt: 1, reasons: ["wrong"], diff: `+def ${signature}:\n+    pass` };
@@ -574,6 +577,161 @@ it("surveys the current base and closes a fully hinted batch without claiming or
     expect.objectContaining({ step: "record", outcome: "already_done" }),
   );
 });
+function pick(batchId: string, brief: string) {
+  return { toolCalls: [{ id: "pick", name: "pick_batch", arguments: { batchId, brief } }] };
+}
+
+it("gives the Dispatcher only selection facts, then one chance to repair a refused note", async () => {
+  const { c, active, batch } = await setup();
+  const first = await batch();
+  const [, prior, other] = await c.store.list();
+  if (!prior || !other) throw new Error("Missing siblings");
+  await c.store.save({ ...prior, file: first.file, state: "parked", note: "secret feedback" });
+  await c.store.save({ ...other, state: "parked", note: "unrelated" });
+  const rejected = "Keep annotations minimal and permissive (Any/object/TypeVar)";
+  const good = "Tests are missing. Watch for trouble like the earlier batch in this file.";
+  const model = scriptedModel({
+    turns: [pick(first.batchId, rejected), pick(first.batchId, good)],
+  });
+  expect(await workflowRun(c, active, model)).toBe(true);
+  expect(model.calls).toBe(2);
+  const messages = model.requests[0]?.messages;
+  const instructions = String(messages?.find((m) => m.role === "system")?.content);
+  for (const term of [
+    "50 words",
+    "complexity",
+    "SonarQube",
+    "tests",
+    "readers",
+    "failed",
+    "signatures",
+    "aliases",
+    "commands",
+  ])
+    expect(instructions).toContain(term);
+  const payload = String(messages?.find((m) => m.role === "user")?.content);
+  expect(JSON.parse(payload)[0]).toMatchObject({
+    batchId: first.batchId,
+    hasTests: false,
+    readsAnnotations: false,
+    failedBatches: [prior.batchId],
+    functions: [{ complexity: 1, line: 1 }],
+  });
+  expect(payload).not.toMatch(/secret feedback|unrelated|return x/);
+  expect(JSON.stringify(model.requests[1]?.messages)).toMatch(/Please revise.*type/i);
+  expect(c.store.get(`dispatch:${first.batchId}`)).toBe(good);
+  const brief = readFileSync(join(c.state, `${first.batchId}-1.txt`), "utf8");
+  expect(brief).toContain(good);
+  expect(brief).not.toContain(rejected);
+  expect((await c.journal.list()).filter((e) => e.step === "dispatch")).toMatchObject([
+    { outcome: "refused", evidence: { note: rejected, reason: expect.stringMatching(/type/i) } },
+    { outcome: "picked" },
+  ]);
+}, 15000);
+
+it("keeps both refusals and uses the standard dispatch note without asking a third time", async () => {
+  const { c, active } = await setup();
+  const notes = ["run the existing parser tests", "add no docstrings beyond a one-line summary"];
+  const model = scriptedModel({
+    turns: [...notes, "Too late"].map((note) => pick(active.batchId, note)),
+  });
+  expect(await workflowRun(c, active, model)).toBe(true);
+  expect(model.calls).toBe(2);
+  expect(active.brief).toBe("Annotate only the listed functions.");
+  const history = (await c.journal.list()).filter((e) => e.step === "dispatch");
+  expect(history.map((e) => e.outcome)).toEqual(["refused", "refused", "fallback"]);
+  expect(history.slice(0, 2).map((e) => e.evidence.note)).toEqual(notes);
+}, 15000);
+
+it("rejects prescriptions even without Markdown and accepts a fifty-word reason", () => {
+  const fifty = "Tests cover these lines and complexity is low. Watch closely. ".repeat(5).trim();
+  for (const note of [
+    "`key`",
+    "get(key)->value",
+    "Use Any",
+    "Prefer Optional",
+    "Union",
+    "Dict",
+    "List",
+    "typing",
+    "TypeVar",
+    "Use Hashable for keys",
+    "Use str for names",
+    "from collections.abc import Sized",
+    "Define a local alias",
+    "Use get(key, default=None)",
+    "key: Widget",
+    "Add a docstring",
+    "pytest -q",
+    "./.typist/check foo.py",
+    "git status",
+    "Use Widget",
+    "Prefer OrderedDict",
+    "echo hello",
+    "ls -la",
+    "mypy",
+    "Use Node[Key]",
+    `${fifty} More.`,
+  ])
+    expect(noteProblem(note), note).toBeTruthy();
+  expect(noteProblem(fifty)).toBeUndefined();
+  expect(noteProblem("This batch is complex: Watch the lines with open issues.")).toBeUndefined();
+  expect(noteProblem("Use Widget", ["Expected Widget, got str"])).toBeUndefined();
+  expect(noteProblem("Use Any", ["Unexpected Anything"])).toBeTruthy();
+  expect(noteProblem("mypy reported Optional", ["Expected Optional"])).toBeUndefined();
+});
+
+it("lets the Reviewer cite a reported type, not a guess from the diff", async () => {
+  const { c, active } = await setup();
+  const file = join(c.state, "answers.json");
+  const data = JSON.parse(readFileSync(file, "utf8"));
+  Object.assign(data[0], { verdicts: ["rejected"], reason: 'mypy expected "Optional[str]"' });
+  writeJson(file, data);
+  const note = "The check expected Optional[str]. Is the return value missing?";
+  const model = scriptedModel({
+    turns: [
+      pick(active.batchId, "Low complexity."),
+      { toolCalls: [{ id: "r", name: "send_back", arguments: { feedback: "Use int" } }] },
+      { toolCalls: [{ id: "q", name: "ask_human", arguments: { question: note } }] },
+    ],
+  });
+  expect(await workflowRun(c, active, model)).toBe(true);
+  expect(model.calls).toBe(3);
+  expect(JSON.stringify(model.requests[2]?.messages)).toMatch(/Please revise.*Witness.*mypy/);
+  expect(c.store.get(`review:${active.batchId}:1`)).toEqual({ question: note });
+  expect((await c.journal.list()).filter((e) => e.step === "review")).toMatchObject([
+    { outcome: "refused", evidence: { note: "Use int" } },
+    { outcome: "ask_human" },
+  ]);
+}, 15000);
+
+it("does not treat a Typist failure as type evidence or forward either refused review", async () => {
+  const { c, active } = await setup();
+  vi.spyOn(c.typist, "run").mockResolvedValueOnce({
+    kind: "incomplete",
+    tokensUsed: 1,
+    message: "Any was my guess",
+  });
+  const file = join(c.state, "answers.json");
+  const data = JSON.parse(readFileSync(file, "utf8"));
+  data[0].edits.push("int");
+  data[0].verdicts.push("certified");
+  writeJson(file, data);
+  const model = scriptedModel({
+    turns: [
+      pick(active.batchId, "Small batch."),
+      { toolCalls: [{ id: "q", name: "ask_human", arguments: { question: "Use Any instead?" } }] },
+      { toolCalls: [{ id: "r", name: "send_back", arguments: { feedback: "Run pytest" } }] },
+    ],
+  });
+  expect(await workflowRun(c, active, model)).toBe(true);
+  expect(model.calls).toBe(3);
+  expect(active.retry?.feedback).toBe("Any was my guess");
+  expect((await c.journal.list()).filter((e) => e.step === "review").map((e) => e.outcome)).toEqual(
+    ["refused", "refused", "fallback"],
+  );
+}, 15000);
+
 it("displays test and issue facts and honors a reviewer question on no change", async () => {
   const { c, active, batch } = await setup();
   const survey = await c.surveyor.survey();

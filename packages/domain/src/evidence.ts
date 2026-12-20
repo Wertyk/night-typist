@@ -10,6 +10,8 @@ export type Certificate = {
   readonly importedVersions?: readonly string[];
   readonly staticOnlyVersions?: readonly string[];
   readonly anyCount: number;
+  readonly newPlaces?: readonly string[];
+  readonly newAnyPlaces?: readonly string[];
   readonly tools: Readonly<Record<string, string>>;
   readonly reasons: readonly {
     readonly code: string;
@@ -22,6 +24,7 @@ export type Certificate = {
     readonly line: number;
     readonly annotated: boolean;
     readonly witnessed: boolean;
+    readonly anyPlaces?: readonly string[];
   }[];
   readonly checks: readonly {
     readonly name: string;
