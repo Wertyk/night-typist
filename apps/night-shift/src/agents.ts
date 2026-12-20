@@ -24,6 +24,28 @@ export function provider(local: boolean, pick?: string, fail = false) {
     turns: fail ? ["no answer"] : [{ toolCalls: [{ id: "answer", ...call }] }],
   });
 }
+function replayProvider(c: Crew, a: Active, dispatch: boolean) {
+  const row = c.recording?.batches.find((b) => b.batchId === a.batchId);
+  if (!row)
+    return provider(
+      true,
+      dispatch ? a.offers?.[0]?.batchId : undefined,
+      c.failAgent(dispatch ? "dispatch" : "review"),
+    );
+  const answer = row.attempts[a.attempt - 1]?.review;
+  if (!dispatch && !answer) throw new Error("Review not present in recording");
+  const call = {
+    id: "answer",
+    name: "pick_batch",
+    arguments: { batchId: row.batchId, brief: row.brief },
+  };
+  if (dispatch) return scriptedModel({ id: "recorded", turns: [{ toolCalls: [call] }] });
+  const name = answer && "question" in answer ? "ask_human" : "send_back";
+  return scriptedModel({
+    id: "recorded",
+    turns: [{ toolCalls: [{ id: "answer", name, arguments: { ...answer } }] }],
+  });
+}
 function valid(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
 }
@@ -35,6 +57,9 @@ export function answers(c: Crew, a: Active) {
   }
   async function receipt(step: string, outcome: string) {
     c.inject(`${step}:during`);
+    // The active row is cleared after the batch. Keep accepted words privately for export.
+    if (step.startsWith("dispatch")) c.store.put(`dispatch:${a.batchId}`, a.brief);
+    else c.store.put(`review:${a.batchId}:${a.attempt}`, a.review?.answer);
     c.store.put("active", a);
     const batch = await c.store.load(a.batchId);
     if (batch) await c.journal.append(event(batch, step.replace("_fallback", ""), outcome));
@@ -112,8 +137,7 @@ export function workflowAgents(c: Crew, a: Active, supplied?: ModelProvider) {
       const dispatch = request.agent.id === "dispatcher";
       const step = dispatch ? "dispatch" : "review";
       if (answered(step)) return { content: "Recorded" };
-      const source =
-        live ?? provider(true, dispatch ? a.offers?.[0]?.batchId : undefined, c.failAgent(step));
+      const source = live ?? replayProvider(c, a, dispatch);
       const result = await c
         .retry(step, async () => {
           try {

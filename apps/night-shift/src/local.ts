@@ -1,13 +1,14 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import {
   git,
   type gitWorkbench,
   pidFile,
   readJson,
+  readRecording,
   stopTypist,
   writeJson,
 } from "@night-typist/adapters";
@@ -59,7 +60,17 @@ export async function prepareLocal(
   const remote = join(state, "remote.git"),
     file = join(state, "answers.json");
   if (!existsSync(file)) writeJson(file, readJson(recordings));
-  if (existsSync(remote)) return remote;
+  const recording = Array.isArray(readJson(file)) ? null : readRecording(file);
+  if (existsSync(remote)) return { remote, recording };
+  const staging = join(state, "remote.tmp");
+  rmSync(staging, { recursive: true, force: true });
+  if (recording) {
+    const bundle = resolve(dirname(recordings), "base.bundle");
+    await git(state, "clone", "--bare", "--branch", base, "--", bundle, staging);
+    await git(staging, "config", "core.logAllRefUpdates", "true");
+    renameSync(staging, remote);
+    return { remote, recording };
+  }
   const temp = join(state, "seed");
   rmSync(temp, { recursive: true, force: true });
   mkdirSync(join(temp, "examples"), { recursive: true });
@@ -79,12 +90,10 @@ export async function prepareLocal(
     "-m",
     "Unannotated examples",
   );
-  const staging = join(state, "remote.tmp");
-  rmSync(staging, { recursive: true, force: true });
   await git(state, "clone", "--bare", temp, staging);
   renameSync(staging, remote);
   rmSync(temp, { recursive: true, force: true });
-  return remote;
+  return { remote, recording };
 }
 
 // A detached writer models the CLI surviving its supervisor. Its only argument
@@ -115,6 +124,8 @@ function localForge(
   effects: Effects,
   save: () => void,
   inject: (p: string) => void,
+  squash: boolean,
+  exposed?: () => Promise<void>,
 ): Forge {
   const headOfBaseBranch = () => git(remote, "rev-parse", `refs/heads/${base}`);
   const leases = new Map<string, string>();
@@ -133,11 +144,11 @@ function localForge(
     leases.set(name, sha);
     return sha ? { headSha: sha, name } : null;
   }
-  function merged(name: string, pr: PullRequest): PullRequest {
+  function merged(name: string, pr: PullRequest, mergeReceipt: string): PullRequest {
     const value = {
       ...pr,
       state: "merged" as const,
-      mergeReceipt: pr.headSha,
+      mergeReceipt,
       mergedBy: "crew" as const,
     };
     effects.prs[name] = value;
@@ -159,6 +170,7 @@ function localForge(
         `${headSha}:refs/heads/${name}`,
       );
       inject("push:during");
+      if (effects.prs[name]) await exposed?.();
       pushed(name, headSha);
       inject("publish:during");
       return { name, headSha };
@@ -169,7 +181,11 @@ function localForge(
       const branch = await findBranch(name);
       if (!branch) throw new Error("Missing branch");
       const updated = { ...pr, headSha: branch.headSha };
-      return branch.headSha === (await headOfBaseBranch()) ? merged(name, updated) : updated;
+      const head = await headOfBaseBranch();
+      const source = squash
+        ? await git(remote, "log", "-1", "--format=%(trailers:key=Source-Head,valueonly)", head)
+        : head;
+      return branch.headSha === source ? merged(name, updated, head) : updated;
     },
     async openPullRequest(name, baseSha, headSha) {
       const number = effects.opens.push(name);
@@ -177,6 +193,7 @@ function localForge(
       effects.prs[name] = pr;
       save();
       inject("open_pr:during");
+      await exposed?.();
       return pr;
     },
     setPullRequestState(pr, state) {
@@ -194,11 +211,30 @@ function localForge(
     async merge(pr, headSha, baseSha) {
       const name = effects.opens[pr.number - 1];
       if (!name) throw new Error("Unknown PR");
-      await git(remote, "update-ref", `refs/heads/${base}`, headSha, baseSha);
+      let commit = headSha;
+      if (squash) {
+        const tree = await git(remote, "rev-parse", `${headSha}^{tree}`);
+        const message = await git(remote, "log", "-1", "--format=%B", headSha);
+        commit = await git(
+          remote,
+          "-c",
+          "user.name=Night Typist",
+          "-c",
+          "user.email=",
+          "commit-tree",
+          tree,
+          "-p",
+          baseSha,
+          "-m",
+          `${message}\nSource-Head: ${headSha}`,
+        );
+      }
+      await git(remote, "update-ref", `refs/heads/${base}`, commit, baseSha);
       inject("base:during");
-      merged(name, pr);
+      await exposed?.();
+      merged(name, pr, commit);
       inject("merge:during");
-      return headSha;
+      return commit;
     },
   };
 }
@@ -209,6 +245,8 @@ export function localServices(
   bench: Awaited<ReturnType<typeof gitWorkbench>>,
   inject: (point: string) => void,
   armed: (point: string) => boolean,
+  squash: boolean,
+  exposed?: () => Promise<void>,
 ) {
   const remote = join(state, "remote.git"),
     log = join(state, "effects.json");
@@ -340,6 +378,6 @@ export function localServices(
     typist,
     witness,
     qualityGate,
-    forge: localForge(bench.repo, remote, base, effects, save, inject),
+    forge: localForge(bench.repo, remote, base, effects, save, inject, squash, exposed),
   };
 }

@@ -1,0 +1,131 @@
+import { fork, spawnSync } from "node:child_process";
+import { randomInt } from "node:crypto";
+import { once } from "node:events";
+import { join, resolve } from "node:path";
+import { parseArgs } from "node:util";
+import {
+  acquireLock,
+  fileJournal,
+  processInspectionEnv,
+  type Recording,
+  readRecording,
+} from "@night-typist/adapters";
+import { shiftEvent } from "./crew.ts";
+import { observe, track } from "./judge-evidence.ts";
+import { audit, expected, key, type Point, schedule } from "./judge-proof.ts";
+import { start } from "./night.ts";
+
+export { observe };
+
+import { banner } from "./replay.ts";
+
+const witnessProject = resolve(import.meta.dirname, "../../../witness");
+export function requirements(node: number, uv: boolean) {
+  if (node < 26) return "Install Node.js 26 or newer (nvm install 26).";
+  if (!uv) return "Install uv (brew install uv or pipx install uv).";
+  return null;
+}
+function environment() {
+  return { PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR };
+}
+function prepare() {
+  const env = environment();
+  const missing = requirements(
+    Number.parseInt(process.versions.node, 10),
+    spawnSync("uv", ["--version"], { env }).status === 0,
+  );
+  if (missing) throw new Error(missing);
+  console.log("Preparing the Witness (uv sync --frozen). The first run downloads Python packages.");
+  const sync = spawnSync("uv", ["sync", "--frozen"], {
+    cwd: witnessProject,
+    env,
+    encoding: "utf8",
+  });
+  if (sync.status !== 0) throw new Error(`Witness setup failed: ${sync.stderr.trim()}`);
+}
+function integer(value: string, min: number) {
+  const n = Number(value);
+  if (!Number.isSafeInteger(n) || n < min || n > 0xffffffff)
+    throw new Error(`Expected an integer >= ${min}`);
+  return n;
+}
+async function childRun(root: string, fresh: boolean, cut?: Point & { delay: number }) {
+  const child = fork(join(import.meta.dirname, "judge.ts"), fresh ? ["--fresh"] : [], {
+    cwd: root,
+    execArgv: [],
+    env: { ...environment(), ...processInspectionEnv(), JUDGE_WORKER: "1" },
+  });
+  let timer: NodeJS.Timeout | undefined;
+  child.on("message", (p: Point) => {
+    if (!timer && cut && p.step === cut.step && key(p) === key(cut)) {
+      timer = setTimeout(() => {
+        child.kill("SIGKILL");
+      }, cut.delay);
+    }
+  });
+  const [code, signal] = await once(child, "exit");
+  clearTimeout(timer);
+  if (cut && (!timer || signal !== "SIGKILL"))
+    throw new Error(`Missed automatic cut at ${cut.step} (${key(cut)})`);
+  return code ?? 1;
+}
+async function auto(root: string, data: Recording, n: number, seed: number) {
+  console.log(
+    `Automatic SIGKILL × ${n}, seed ${seed}. Repeat: pnpm judge:plug --auto ${n} --seed ${seed}`,
+  );
+  const plan = schedule(data.batches, n, seed);
+  for (const [i, cut] of plan.entries()) await childRun(root, i === 0, cut);
+  return childRun(root, false);
+}
+async function play(root: string, recordings: string, data: Recording, fresh: boolean) {
+  const state = resolve(root, ".local/judge"),
+    output = resolve(root, "runs/judge");
+  const release = acquireLock(state);
+  try {
+    const run = await track(state, output, data, fresh);
+    await fileJournal(output).append(shiftEvent("replay", banner.join(" ")));
+    const target = { ...data.target, recordings, witnessProject, email: "", gateTimeoutMs: 300000 };
+    const code = await start({
+      state,
+      output,
+      id: "judge",
+      config: { targets: [target], tokenBudget: Number.MAX_SAFE_INTEGER },
+      local: true,
+      signal: new AbortController().signal,
+      hours: 24 * 365,
+      limit: Number.MAX_SAFE_INTEGER,
+      observer: run.observer,
+    });
+    const table = audit(expected(data.batches), await observe(run.state, target.base), run.cuts);
+    console.log(table.text);
+    if (code || !table.ok) return 1;
+    run.complete();
+    return 0;
+  } finally {
+    release();
+  }
+}
+export async function judge(args: string[], root = process.cwd()) {
+  const { values } = parseArgs({
+    args,
+    options: { fresh: { type: "boolean" }, auto: { type: "string" }, seed: { type: "string" } },
+  });
+  const n = values.auto === undefined ? 0 : integer(values.auto, 1);
+  const seed = values.seed === undefined ? randomInt(2 ** 32) : integer(values.seed, 0);
+  if (!n && values.seed !== undefined) throw new Error("Use --seed with --auto");
+  console.log(banner.join("\n"));
+  if (!n)
+    console.log(
+      `Pull the plug: Ctrl+C in this window or kill -9 ${process.pid} from another. No cleanup. Restart with pnpm judge:plug.`,
+    );
+  if (!process.send || !process.env.JUDGE_WORKER) prepare();
+  const file = resolve(root, "shifts/judge/recording.json"),
+    data = readRecording(file);
+  console.log(`Replay of ${data.shift}, ${data.target.fork} (${data.startedAt.slice(0, 10)}).`);
+  if (data.batches.some((b) => b.briefSource === "selection"))
+    console.log(
+      "Original Dispatcher wording unavailable: briefs reconstructed from recorded selections.",
+    );
+  if (n) return auto(root, data, n, seed);
+  return play(root, file, data, !!values.fresh);
+}

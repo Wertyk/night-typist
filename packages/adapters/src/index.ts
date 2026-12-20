@@ -4,6 +4,7 @@ export * from "./failures.ts";
 export * from "./git-workbench/index.ts";
 export * from "./github-forge/index.ts";
 export * from "./journal/index.ts";
+export * from "./recording.ts";
 export * from "./sonar-gate/index.ts";
 export * from "./sqlite-state/index.ts";
 export * from "./tirion-typist/index.ts";

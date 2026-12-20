@@ -123,6 +123,7 @@ export async function workflowRun(c: Crew, active: Active, model?: ModelProvider
     stepHooks: {
       agentRunOptions: () => ({ strictToolAllowlist: true }),
       beforeNode({ node }) {
+        c.observer?.begin(node.id, active.batchId, active.attempt);
         if (node.kind !== "agent") return;
         started = true;
         c.inject(`${node.id}:before`);
@@ -133,10 +134,12 @@ export async function workflowRun(c: Crew, active: Active, model?: ModelProvider
       },
     },
     onEvent: (e) => {
-      if (e.kind === "workflow.checkpointed" && !failure && !crew.blocked())
+      if (e.kind === "workflow.checkpointed" && !failure && !crew.blocked()) {
         atomicWrite(file, JSON.stringify(e.checkpoint), () => {
           if (existsSync(file)) c.inject("checkpoint:during");
         });
+        c.observer?.checkpoint();
+      }
     },
   });
   const input = { input: active.id, drain: c.signal };

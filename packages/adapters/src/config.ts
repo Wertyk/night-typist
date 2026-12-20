@@ -28,6 +28,17 @@ const target = z.object({
   recordings: z.string().optional(),
   witnessProject: z.string().default("witness"),
 });
+export const recordedTarget = target.pick({
+  name: true,
+  fork: true,
+  base: true,
+  project: true,
+  files: true,
+  tests: true,
+  pythonPath: true,
+  minPython: true,
+  maxFunctions: true,
+});
 export type Target = z.infer<typeof target>;
 export type ShiftConfig = {
   tokenBudget: number;
