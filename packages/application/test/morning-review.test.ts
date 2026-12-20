@@ -7,6 +7,7 @@ import {
   validateNote,
 } from "../src/index.ts";
 import { clip } from "../src/morning-format.ts";
+import { highlights } from "../src/morning-highlights.ts";
 import { SHA } from "./fakes/index.ts";
 import { change, entry, largeNight, night, red } from "./morning-fixture.ts";
 
@@ -192,6 +193,262 @@ it("keeps the observed value, not the instruction, and does not invent a success
   expect(ledger).toContain("Correct the hint.");
 });
 
+const proof =
+  "The merged version is proven to change nothing but hints; it runs exactly as before. Only whether the hint describes the values correctly is open.";
+
+it("keeps a finished catch out of the starts, even when it took the most tries", () => {
+  const fixed = refused(61, "logic_changed", restore);
+  const inFlight = change(62);
+  const batches: StoredBatch[] = [
+    fixed,
+    {
+      ...inFlight,
+      state: "parked",
+      note: "pull_request_closed",
+      pullRequest: { ...inFlight.pullRequest, state: "closed" },
+    },
+    change(63),
+  ];
+  const facts = morningFacts([{ name: "demo", batches }], [], "UTC");
+  const offer = reporterOffer(facts);
+  expect(offer.starts).toEqual([]);
+  expect(offer.catches[0]?.text).toContain("#61");
+  expect(offer.catches[0]?.text).toContain(proof);
+  expect(
+    validateNote(offer, {
+      start: offer.catches[0]?.id,
+      note: "Start with `src/part_61.py` (#61). The merged second try may behave differently. Check it.",
+      catch: offer.catches[0]?.id,
+    }),
+  ).toBeTruthy();
+});
+
+it("isolates each human decision and each untested merged function, not just files or libraries", () => {
+  const offer = reporterOffer(mixed());
+  expect(offer.starts.map((s) => s.state).sort()).toEqual([
+    "human",
+    "merged",
+    "waiting",
+    "waiting",
+    "waiting",
+  ]);
+  expect(new Set(offer.starts.map((s) => s.id)).size).toBe(5);
+  const texts = offer.starts.map((s) => s.text).join(" ");
+  expect(texts).not.toMatch(/#12|`parse`|No access|outage|crash/);
+  expect(offer.starts.find((s) => s.state === "human")?.text).toMatch(
+    /reader\.py.*reads annotations/,
+  );
+  const waiting = offer.starts.find((s) => s.text.includes("#40"));
+  expect(waiting?.text).toMatch(/already|old issues/);
+  const submission = {
+    start: waiting?.id,
+    catch: offer.catches[0]?.id,
+    note: "Read #40. The old complexity issue stopped the merge. Decide whether to simplify first.",
+  };
+  expect(validateNote(offer, submission)).toBeNull();
+  for (const other of [
+    "`fn_77`",
+    "fn_77",
+    "`not_called`",
+    "`reader.py`",
+    "#77",
+    "PR 77",
+    "pull request 77",
+    "#12",
+    "`parse`",
+    "77",
+  ]) {
+    const reason = validateNote(offer, {
+      ...submission,
+      note: `Read #40. Check ${other} too. Decide what to simplify.`,
+    });
+    expect(reason, other).toMatch(/#40.*(?:already|old issues)/);
+    expect(reason).not.toContain("Check ");
+  }
+  for (const start of [undefined, "", "invented", offer.catches[0]?.id])
+    expect(validateNote(offer, { ...submission, start })).toMatch(/start/i);
+  expect(
+    validateNote(offer, {
+      ...submission,
+      note: "Read #40. The change already merged. Check it again.",
+    }),
+  ).toMatch(/#40/);
+});
+
+it("does not turn a single inherited warning into several, or a parameter into a callable", () => {
+  const offer = reporterOffer(oldIssues());
+  const single = offer.starts.find((s) => s.pull === 20);
+  expect(single?.text).toContain("one existing issue");
+  const check = (note: string) => validateNote(offer, { start: single?.id, note });
+  expect(
+    check("Read #20. Old complexity issues stopped it. Decide whether to accept them."),
+  ).toMatch(/one existing issue/);
+  expect(check("Read #20. It has not merged. Decide whether to accept the old issue.")).toBeNull();
+  expect(check("Read #20. The hint introduced a new issue. Fix that first.")).toMatch(
+    /existing issue/,
+  );
+  const start = offer.starts.find((s) => s.pull === 32)?.id;
+  expect(
+    validateNote(offer, {
+      start,
+      note: "Check #32. Review callers of `group`. Decide whether to drop it.",
+    }),
+  ).toMatch(/parameter/);
+  expect(
+    validateNote(offer, {
+      start,
+      note: "Check #32. SonarQube flagged the unused parameter `group`. Review calls before removing it.",
+    }),
+  ).toBeNull();
+});
+
+it("refuses claims about merged behaviour and gives the certificate's actual scope on every retry", () => {
+  const offer = reporterOffer(mixed());
+  const merged = offer.starts.find((s) => s.state === "merged");
+  expect(merged?.text).toContain(proof);
+  const check = (claim: string) =>
+    validateNote(offer, {
+      start: merged?.id,
+      catch: offer.catches[0]?.id,
+      note: `Start with \`not_called\` (#6). ${claim}. Add a test.`,
+    });
+  for (const claim of [
+    "It may behave differently",
+    "It behaved well",
+    "Its behavior changed",
+    "Check its behaviour",
+    "It breaks",
+    "It broke",
+    "It was broken",
+    "It might be breaking calls",
+    "Calls failed",
+    "Check for failures",
+    "It crashes",
+    "It crashed",
+    "It looks unsafe",
+    "A regression is possible",
+    "It regressed",
+    "Look for bugs",
+    "Fix the code",
+    "That fixed the code",
+    "The results differ",
+    "The difference matters",
+    "It changes the output",
+    "It has no hint",
+    "Merge it after review",
+    "A token is missing",
+    "It could change how the program runs",
+    "A previous version was rejected",
+    "Tests covered the new hint",
+    "It hasn’t merged",
+    "It is waiting for review",
+  ])
+    expect(check(claim), claim).toContain(proof);
+  expect(check("No test called it")).toBeNull();
+});
+
+it("does not borrow a sibling's name even in the same merged pull request", () => {
+  const first = change(14, "first", false);
+  const second = change(15, "second", false);
+  const a = first.attempts[0];
+  const batch = {
+    ...first,
+    functions: [...first.functions, ...second.functions],
+    attempts: [
+      {
+        ...a,
+        certificate: {
+          ...a.certificate,
+          functions: [...a.certificate.functions, ...second.attempts[0].certificate.functions],
+        },
+      },
+    ],
+  };
+  const offer = reporterOffer(morningFacts([{ name: "demo", batches: [batch] }], [], "UTC"));
+  expect(offer.starts).toHaveLength(2);
+  const start = offer.starts.find((s) => s.text.includes("`first`"))?.id;
+  expect(
+    validateNote(offer, {
+      start,
+      note: "Try `first` in #14. No test called it. Compare the result with its hint.",
+    }),
+  ).toBeNull();
+  expect(
+    validateNote(offer, {
+      start,
+      note: "Try `first` in #14. No test called `second`. Check its hint.",
+    }),
+  ).toContain(proof);
+});
+
+it("offers only explicit code prerequisites, even beyond the three reasons printed on the page", () => {
+  const b = change(41);
+  const omissions = {
+    a: "The caller returns a string.",
+    b: "The caller returns a list.",
+    c: "The caller returns a number.",
+    d: "Needs review.",
+    e: "No code change is needed.",
+    f: "Not sure.",
+    g: "This does not require a code change.",
+    possible: "It can be annotated without changing code.",
+    h: "A code change is required first.",
+    alias: "A correct hint needs a code change first.",
+    other: "The hint is wrong until code changes.",
+  };
+  const batch = {
+    ...b,
+    functions: [
+      ...b.functions,
+      ...Object.keys(omissions).map((qualname) => ({ ...b.functions[0], qualname })),
+    ],
+    attempts: [{ ...b.attempts[0], omissions }],
+  };
+  const offer = reporterOffer(morningFacts([{ name: "demo", batches: [batch] }], [], "UTC"));
+  expect(offer.starts).toHaveLength(3);
+  expect(offer.starts.map((s) => s.subjects[0]).sort()).toEqual(["alias", "h", "other"]);
+  expect(offer.starts.every((s) => s.state === "left out")).toBe(true);
+  const start = offer.starts.find((s) => s.text.includes("`alias`"))?.id;
+  expect(
+    validateNote(offer, {
+      start,
+      note: "Check `alias`. Its hint was left out. Decide whether to change the code first.",
+    }),
+  ).toBeNull();
+  expect(
+    validateNote(offer, { start, note: "Check `alias`. Its hint was merged. Confirm its type." }),
+  ).toMatch(/without a hint|left out/i);
+});
+
+it("does not present a guessed archive name as certified or as a place to start", () => {
+  const facts = mixed();
+  for (const lib of facts.libraries) for (const row of lib.rows) row.certificate = null;
+  const offer = reporterOffer(facts);
+  expect(offer.starts.some((s) => s.state === "merged")).toBe(false);
+  expect(offer.catches[0]?.text).not.toContain(proof);
+});
+
+it("does not confuse other states with a merged hint that no test called", () => {
+  const offer = reporterOffer(mixed());
+  const human = offer.starts.find((s) => s.state === "human");
+  const send = (note: string) =>
+    validateNote(offer, { start: human?.id, note, catch: offer.catches[0]?.id });
+  expect(
+    send(
+      "Review `reader.py`. It reads annotations at run time. Decide if adding hints is appropriate.",
+    ),
+  ).toBeNull();
+  expect(send("Review `reader.py`. No test called it. Check its hint.")).toMatch(
+    /reads annotations/,
+  );
+  expect(
+    send("Review `reader.py`. SonarQube blocked the change. Simplify the code first."),
+  ).toMatch(/reads annotations/);
+  expect(send("Review the library. It reads annotations at run time. Decide what to do.")).toMatch(
+    /reader\.py/,
+  );
+});
+
 it("rejects borrowed sentences even with an offered name substituted", () => {
   const n = night();
   const offer = reporterOffer(morningFacts(n.sources, n.events, "UTC"));
@@ -200,22 +457,23 @@ it("rejects borrowed sentences even with an offered name substituted", () => {
     "The hint can wait. The code reads its own annotations.",
   ])
     expect(
-      validateNote(
-        offer,
-        `Start with \`parse\`. ${sentence} Check the tests.`,
-        offer.catches[0]?.id,
-      ),
+      validateNote(offer, {
+        start: offer.starts.find((s) => s.state === "merged")?.id,
+        note: `Start with \`not_called\`. ${sentence} Check the tests.`,
+        catch: offer.catches[0]?.id,
+      }),
     ).toMatch(/own words/i);
 });
 it("explains that a hint missing test coverage already merged, including the actual count", () => {
   const offer = reporterOffer(mixed());
-  expect(offer.sentences.some((text) => /1 function.*merged.*`not_called`/.test(text))).toBe(true);
+  const merged = offer.starts.find((s) => s.state === "merged");
+  expect(merged?.text).toMatch(/1 function.*merged.*`not_called`/);
   expect(
-    validateNote(
-      offer,
-      "I'd check `not_called`. Its hint went in without a call in the tests. Add one test that checks its return value.",
-      offer.catches[0]?.id,
-    ),
+    validateNote(offer, {
+      start: merged?.id,
+      note: "I'd check `not_called`. Its hint went in without a call in the tests. Add one test that checks its return value.",
+      catch: offer.catches[0]?.id,
+    }),
   ).toBeNull();
 });
 it("does not blame the other functions in a change for the retries", () => {
@@ -240,21 +498,21 @@ it("does not blame the other functions in a change for the retries", () => {
     })),
   };
   const facts = morningFacts([{ name: "demo", batches: [together] }], [], "UTC");
-  const tries = reporterOffer(facts).highlights.find((h) => h.text.includes("tries"));
+  const tries = highlights(facts).find((h) => h.text.includes("tries"));
   expect(tries?.text).toContain("`parse`");
   expect(tries?.text).not.toContain("already_ok");
 });
 it("offers functions behind the busiest file so a colleague can explain what to inspect", () => {
   const offer = reporterOffer(oldIssues());
-  expect(offer.sentences.find((s) => s.includes("waiting for review"))).toContain("`fn_20`");
+  expect(offer.starts.find((s) => s.text.includes("#20"))?.text).toContain("`fn_20`");
 });
 it("tells the Reporter which wording to change without echoing the rejected note", () => {
   const offer = reporterOffer(mixed());
-  const problem = validateNote(
-    offer,
-    "Start with `parse`. Check the token. Look for an unexpected result.",
-    offer.catches[0]?.id,
-  );
+  const problem = validateNote(offer, {
+    start: offer.starts.find((s) => s.state === "merged")?.id,
+    note: "Start with `not_called`. Check the token. Look for an unexpected result.",
+    catch: offer.catches[0]?.id,
+  });
   expect(problem).toMatch(/token.*value/i);
   expect(problem).not.toContain("unexpected result");
 });
@@ -267,7 +525,11 @@ it("rejects numeric field dumps even when every number occurs in tonight's evide
     "That took ninety tries.",
   ])
     expect(
-      validateNote(offer, `${sentence} Check the code. Then merge.`, offer.catches[0]?.id),
+      validateNote(offer, {
+        start: offer.starts[0]?.id,
+        note: `${sentence} Check the code. Then merge.`,
+        catch: offer.catches[0]?.id,
+      }),
     ).toBeTruthy();
 });
 it("names the function in a new issue, and keeps review and merge timestamps separate by target", () => {
@@ -403,7 +665,7 @@ it("leads with one decision for inherited issues, matching scores to certified l
   );
   expect(needs).not.toContain("— Remove");
   expect(ledger).toContain("Remove the unused function parameter &quot;group&quot;");
-  expect(reporterOffer(f).sentences.join(" ")).toContain("`group`");
+  expect(reporterOffer(f).starts.find((s) => s.text.includes("#32"))?.text).toContain("`group`");
   expect(needs.match(/dashboard\?id=org_demo&pullRequest=32/g)).toHaveLength(1);
   expect(html).toContain("<code>Splitter.split</code>");
   expect(ledger).toContain("Splitter.split");
@@ -421,20 +683,26 @@ it("offers sourced standouts as sentences, distinguishing a merge from a later r
     entry(181, "end_shift", "complete"),
   ];
   const facts = morningFacts(n.sources, events, "UTC", n.crashes);
-  const { highlights, sentences } = reporterOffer(facts);
-  const text = sentences.join(" ");
-  expect(text).toContain("`src/part_40.py`");
+  const standouts = highlights(facts);
+  const text = standouts.map((h) => h.text).join(" ");
+  expect(text).toContain("`src/part_31.py`");
+  expect(reporterOffer(facts).starts.find((s) => s.text.includes("#40"))?.text).toContain(
+    "`src/part_40.py`",
+  );
   expect(text).toMatch(/`fn_77`.*77/);
   expect(text).toMatch(/#12.*2 min/);
   expect(text).toMatch(/`parse`.*2 tries/);
   expect(text).toContain("19:00");
-  expect(highlights).toHaveLength(5);
-  for (const fact of highlights) {
+  expect(standouts).toHaveLength(5);
+  const ledger = renderMorning(facts).ledger;
+  for (const fact of standouts) {
     expect(fact.source).toBeTruthy();
-    expect(sentences).toContain(fact.text);
+    expect(ledger).toContain(fact.text);
   }
-  expect(renderMorning(facts).ledger).toContain("19:00");
-  expect(reporterOffer(oldIssues()).sentences.join(" ")).toContain("`Splitter.split`");
+  expect(ledger).toContain("19:00");
+  expect(reporterOffer(oldIssues()).starts.find((s) => s.text.includes("#32"))?.text).toContain(
+    "`Splitter.split`",
+  );
 });
 it("tells the chosen story once, distinguishes deliberate omissions and counts unexplained ones", () => {
   const b = change(8);
@@ -482,8 +750,11 @@ it("prefers concrete behavior to boilerplate, counts every omission but shows a 
   };
   const facts = morningFacts([{ name: "demo", batches: [extra] }], [], "UTC");
   const pages = renderMorning(facts);
-  const offer = reporterOffer(facts).sentences.join(" ");
-  expect(offer).toContain("`lookup`");
+  const offer = reporterOffer(facts)
+    .starts.map((s) => s.text)
+    .join(" ");
+  expect(offer).toContain("`get_alias`");
+  expect(offer).not.toContain("`lookup`");
   for (const page of [pages.markdown, pages.html]) {
     expect(page).toContain("No failures recorded");
     expect(page).toMatch(/Left alone on purpose[\s\S]*6 hints/);
@@ -524,11 +795,12 @@ it("shows the behavior behind a long explanation, not a trailing fragment, and k
   expect(markdown).not.toContain("extra detail");
   expect(ledger).toContain("materialization.");
   expect(ledger).toContain("so does mypy.");
+  const offer = reporterOffer(f);
   expect(
-    validateNote(
-      reporterOffer(f),
-      "Start with `alias`. It can return `None`. Test that path before changing the code.",
-    ),
+    validateNote(offer, {
+      start: offer.starts.find((s) => s.text.includes("`alias`"))?.id,
+      note: "Start with `alias`. It can return `None`. Test that path before changing the code.",
+    }),
   ).toBeNull();
 });
 it("limits functions across pull requests, not the number of requests", () => {
@@ -625,6 +897,10 @@ it.each([
 ])("redirects logbook language: %s", (term) => {
   const offer = reporterOffer(mixed());
   expect(
-    validateNote(offer, `We have ${term}. Look here. Start there.`, offer.catches[0]?.id),
+    validateNote(offer, {
+      start: offer.starts.find((s) => s.text.includes("#40"))?.id,
+      note: `We have ${term}. Look at \`fn_40\`. Start there.`,
+      catch: offer.catches[0]?.id,
+    }),
   ).toMatch(/write|instead|describe|use|start|leave/i);
 });

@@ -1,4 +1,4 @@
-import type { reporterOffer } from "./morning-brief.ts";
+import { plainNote, type reporterOffer } from "./morning-brief.ts";
 import type { MorningFacts } from "./morning-facts.ts";
 
 export { reporterOffer } from "./morning-brief.ts";
@@ -9,25 +9,36 @@ export const sampleNotes = [
   "Read `marmalade.label` before changing the recipe. The code reads its own annotations. The hint can wait.",
 ];
 type Offer = ReturnType<typeof reporterOffer>;
+type Start = Offer["starts"][number];
+type Submission = { start: unknown; note: unknown; catch?: unknown };
 const numeric = /[+−-]?\p{N}+(?:[.,]\p{N}+)*/gu;
 const pullPattern = /(?:#|\bPR|pull request)\s*(\d+)/gi;
 const code = /`([^`]*)`/g;
-function unoffered(note: string, offer: Offer) {
-  const facts = [...offer.sentences, ...offer.catches.map((c) => c.text)].join(" ");
-  const names = new Set([...facts.matchAll(code)].map((m) => m[1]));
-  for (const match of note.matchAll(code))
-    if (!names.has(match[1]))
-      return "Use a backticked name from tonight’s facts or describe the work in plain words.";
+function names(text: string) {
+  return new Set([...text.matchAll(code)].map((m) => m[1]));
+}
+function unoffered(note: string, place: Start, offer: Offer) {
   if (note.split("`").length % 2 === 0) return "Close each name with a backtick.";
-  const pulls = new Set([...facts.matchAll(/#(\d+)/g)].map((m) => m[1]));
-  if (/#(?!\d+\b(?!\.\d))/.test(note))
-    return "Use # followed by a pull request number from tonight.";
-  for (const [, n] of note.matchAll(pullPattern))
-    if (!pulls.has(n)) return "Use a pull request number from tonight or name the file instead.";
-  const withoutRefs = (s: string) => digits(s.replaceAll(code, "").replaceAll(pullPattern, ""));
-  const numbers = new Set(withoutRefs(facts).match(numeric));
+  const allowed = names(place.text);
+  const used = names(note);
+  for (const name of used)
+    if (!allowed.has(name)) return "Use only backticked names from the chosen start.";
+  const plain = note.replaceAll(code, " ");
+  const otherNames = names([...offer.starts, ...offer.catches].map((s) => s.text).join(" "));
+  for (const word of plain.match(/\w+/g) ?? [])
+    if (word.includes("_") || (otherNames.has(word) && !allowed.has(word)))
+      return "Use only the chosen start. Put exact names in backticks.";
+  if (/#(?!\d+\b(?!\.\d))/.test(note)) return "Use # followed by a pull request number.";
+  const pulls = [...digits(plain).matchAll(pullPattern)];
+  if (pulls.some(([, n]) => n !== String(place.pull)))
+    return "Use only the pull request from the chosen start.";
+  const withoutRefs = (s: string) => digits(s.replaceAll(code, "")).replaceAll(pullPattern, "");
+  const numbers = new Set(withoutRefs(place.text).match(numeric));
   for (const n of withoutRefs(note).match(numeric) ?? [])
-    if (!numbers.has(n)) return "Use a number from the facts or leave the count on the page.";
+    if (!numbers.has(n))
+      return "Use a number from the chosen start or leave the count on the page.";
+  if (!place.subjects.some((n) => used.has(n)) && !(place.state === "waiting" && pulls.length))
+    return "Name the chosen function or file in backticks, or use its waiting pull request number.";
   return null;
 }
 function unsafe(note: string) {
@@ -73,30 +84,80 @@ function voice(note: string) {
     return "Leave the counts on the page. Use at most two numbers including pull requests.";
   return null;
 }
-export function validateNote(offer: Offer, note: unknown, pick?: unknown): string | null {
+// Check prose, not names such as `Parser.break_line`. A suggestion or a question
+// about a regression is just as misleading here as a direct assertion.
+const behaviour =
+  /\b(?:(?:mis)?behav\w*|break\w*|broke\w*|fail\w*|crash\w*|unsafe\w*|regress\w*|bugs?|buggy|differ\w*)\b/i;
+const codeChange =
+  /\b(?:fix\w* (?:\w+ ){0,2}code|code (?:\w+ ){0,2}fix\w*|chang\w* (?:\w+ ){0,2}(?:how|what|code|logic|results?|outputs?)|(?:code|logic|results?|outputs?) (?:\w+ ){0,2}changed)\b/i;
+const notMerged = /(?:\bnot|n['’]t) (?:yet |been )?merged\b/gi;
+function reviewProblem(note: string, text: string, place: Start) {
+  if (/\b(?:merged|went in|landed|shipped)\b/i.test(text.replaceAll(notMerged, "")))
+    return "Do not describe this work as merged.";
+  if (/\b(?:no tests? (?:called|ran|covered)|untested|tests? (?:never|did not) call)\b/i.test(text))
+    return "Do not claim missing test coverage for this start.";
+  if (place.issueCount === 1 && /\b(?:issues|warnings|findings|problems)\b/i.test(text))
+    return "There is a single issue here. Use the singular.";
+  if (place.cause === "debt" && /\bnew (?:issues?|warnings?|findings?|problems?)\b/i.test(text))
+    return "The issue predates the hints.";
+  const called = /\b(?:call(?:s|ing)?|callers of) `([^`]+)`/i.exec(note)?.[1];
+  if (called && place.text.includes(`parameter \`${called}\``))
+    return "A parameter is not a function. Review the calls that pass it.";
+  return null;
+}
+function contradicts(note: string, place: Start) {
+  const text = note.replaceAll(code, "name").replaceAll(/\s+/g, " ");
+  if (/\b(?:first|previous|earlier|second) (?:try|version|revision)\b/i.test(text))
+    return "Leave earlier versions in the separate finding. Describe only what is open now.";
+  if (/\bSonarQube\b/i.test(text) && !place.text.includes("SonarQube"))
+    return "Leave out other findings. Use only the reason given here.";
+  if (place.state !== "merged") return reviewProblem(note, text, place);
+  const wrongState =
+    /\b(?:before merg\w*|merge (?:it|this|the)|waiting for review|unmerged|no hints?|without (?:a )?hints?|tests? (?:covered|confirmed|verified))\b/i;
+  if (
+    behaviour.test(text) ||
+    codeChange.test(text) ||
+    wrongState.test(text) ||
+    text.match(notMerged)
+  )
+    return "Only ask how to check the hint against actual values.";
+  return null;
+}
+function checkNote(offer: Offer, place: Start, note: unknown) {
   if (typeof note !== "string" || !note.trim() || note.trim().split(/\s+/).length > 70)
     return "Write a note of at most 70 words.";
-  const invalid = voice(note) ?? unoffered(note, offer);
+  const invalid = voice(note) ?? contradicts(note, place) ?? unoffered(note, place, offer);
   if (invalid) return invalid;
   if (unsafe(note)) return "Write plain text without links, markup, praise or exclamation marks.";
   const sentences = note.trim().match(/[.?]+(?=\s|$)/g)?.length ?? 0;
   if (sentences < 3 || sentences > 4 || !/[.?]$/.test(note.trim()))
     return "Write three or four complete sentences.";
+  return null;
+}
+export function validateNote(
+  offer: Offer,
+  { start, note, catch: pick }: Submission,
+): string | null {
+  const place = offer.starts.find((s) => s.id === start);
+  const actual = place ?? offer.starts[0];
+  const state = actual
+    ? `${actual.id}: ${actual.text}`
+    : `No start needs a person. Send start "none" and this exact note: ${offer.noStart}`;
+  if (place) {
+    const problem = checkNote(offer, place, note);
+    if (problem) return `${problem} ${state}`;
+  } else if (start !== "none" || !offer.noStart || note !== offer.noStart) {
+    return `Choose a valid start id. ${state}`;
+  }
   if (!offer.catches.length)
-    return pick === undefined || pick === "" ? null : "Send only the note.";
+    return pick === undefined || pick === "" ? null : `Send only start and note. ${state}`;
   return offer.catches.some((c) => c.id === pick)
     ? null
-    : "Choose one identifier from the separate list of findings.";
+    : `Choose one identifier from the separate list of findings. ${state}`;
 }
 export function plainHandover(facts: MorningFacts): Handover {
-  const { totals: t, time } = facts;
-  const first = time.end ? "The shift has ended." : "The shift is still running.";
-  const changes = t.merged
-    ? "The ledger links the merged changes to their checks."
-    : "Nothing merged.";
-  const next = t.decisions ? "Start with the choices below." : "Nothing is waiting for review.";
   return {
-    note: `${first} ${changes} ${next}`,
+    note: plainNote(facts),
     catch: facts.catches[0]?.id ?? "",
     author: "fallback",
   };

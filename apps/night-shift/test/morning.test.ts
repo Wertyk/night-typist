@@ -32,6 +32,25 @@ it("uses the sealed note even if the process dies between hand_over and its jour
   }
 });
 
+it("requires a start in hand_over and sends back the chosen state, not the rejected claim", async () => {
+  const { store, journal, facts } = setup();
+  const model = scriptedModel({
+    turns: [
+      { toolCalls: [{ id: "missing", name: "hand_over", arguments: { note: good } }] },
+      answer("Start with #12. It already merged. Look again."),
+      answer(good),
+    ],
+  });
+  expect((await reporter(facts, store, journal, false, model)).note).toBe(good);
+  expect(model.calls).toBe(3);
+  expect(JSON.stringify(model.requests[0]?.tools)).toContain("start");
+  expect(JSON.stringify(model.requests[1]?.messages)).toMatch(/Please revise.*start.*#12/);
+  expect(JSON.stringify(model.requests[2]?.messages)).toMatch(
+    /Please revise.*#12.*needs a decision/,
+  );
+  expect(JSON.stringify(await journal.list())).not.toContain("Look again");
+});
+
 it("reads supervisor crash lines and tolerates a legacy journal with no manifest", async () => {
   const { root, out, read, journal } = setup();
   await journal.append(shiftEvent("resume", "resumed", { target: "demo" }));
@@ -53,7 +72,24 @@ function setup() {
   const store = sqliteState(state);
   const journal = fileJournal(out);
   const facts = morningFacts(
-    [{ name: "demo", batches: [], survey: { before: 1, total: 1 } }],
+    [
+      {
+        name: "demo",
+        batches: [
+          {
+            batchId: "parse",
+            file: "parse.py",
+            state: "parked",
+            functions: [],
+            attempts: [],
+            note: null,
+            decision: null,
+            pullRequest: { number: 12, state: "open", url: "local:12", baseSha: "a", headSha: "b" },
+          },
+        ],
+        survey: { before: 1, total: 1 },
+      },
+    ],
     [],
     "UTC",
   );
@@ -65,9 +101,9 @@ function setup() {
   return { root, store, journal, facts, out, read };
 }
 const answer = (note: string) => ({
-  toolCalls: [{ id: "note", name: "hand_over", arguments: { note } }],
+  toolCalls: [{ id: "note", name: "hand_over", arguments: { start: "s1", note } }],
 });
-const good = "Nothing needed changing. The library already had hints. No pull requests to review.";
+const good = "Start with #12. The crew left it for review. Decide whether to leave it unchanged.";
 it("offers only hand_over to Omega, gives the reason once and seals the corrected answer before replay", async () => {
   const { store, journal, facts } = setup();
   const model = scriptedModel({
@@ -107,7 +143,11 @@ it("separates the findings from the prose and requires the selected identifier o
       answer(good),
       {
         toolCalls: [
-          { id: "note", name: "hand_over", arguments: { note: good, catch: finding.id } },
+          {
+            id: "note",
+            name: "hand_over",
+            arguments: { start: "s1", note: good, catch: finding.id },
+          },
         ],
       },
     ],
@@ -118,6 +158,28 @@ it("separates the findings from the prose and requires the selected identifier o
   expect(JSON.stringify(model.requests[0]?.messages)).toContain("Findings to choose from");
   expect(model.calls).toBe(2);
 });
+it("keeps the recorded handover valid with or without a place to start", async () => {
+  const { store, journal, facts } = setup();
+  const scripted = await reporter(facts, store, journal, true);
+  expect(scripted.author).toBe("Reporter");
+  expect(scripted.note).toContain("`parse.py`");
+  const empty = morningFacts([], [], "UTC");
+  const note = await reporter(empty, store, journal, true);
+  expect(note.author).toBe("Reporter");
+  expect(note.note).toContain("Nothing merged.");
+  expect((await journal.list()).map((e) => e.outcome)).toEqual(["Reporter", "Reporter"]);
+});
+
+it("does not ask for a live note when there is no start or catch to choose", async () => {
+  const { store, journal } = setup();
+  const empty = morningFacts([], [], "UTC");
+  const model = scriptedModel({ turns: [answer(good), answer(good), answer(good)] });
+  const note = await reporter(empty, store, journal, false, model);
+  expect(note.author).toBe("fallback");
+  expect(note.note).not.toContain("#12");
+  expect(model.calls).toBe(0);
+});
+
 it("records each refusal without publishing rejected prose, then accepts a third try", async () => {
   const { store, journal, facts } = setup();
   const model = scriptedModel({ turns: [answer("One line."), answer("<bad>"), answer(good)] });

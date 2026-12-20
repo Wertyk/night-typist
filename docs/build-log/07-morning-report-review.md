@@ -96,3 +96,193 @@ left out on purpose.
 7. A remark of SonarQube about another old issue reads as if it belonged to the text ("— Remove the unused function parameter "group""). Put it as its own entry: "also asks to remove the unused parameter `group`".
 
 `.local/live` holds a fresh copy now, with the clone of the library. Chrome does not start inside your sandbox: checking with WeasyPrint is fine, the reviewer looks at it in Chrome. `pnpm check:all` passes. Do not commit.
+
+## Round 4: the Reporter said something false
+
+On the data of 19:56 the note read:
+
+> Start with the change in `sqlparse/utils.py` (#61). A first version changed code, not just hints, and was refused. **The merged second try may behave differently.** Decide whether that difference is intended and add a test showing it.
+
+The numbers, the names and the pull request are right, so the check let it pass. The sentence in bold is false: the merged version has a certificate that nothing but annotations changed. This page must not contain one false sentence, least of all
+the one at the top.
+
+1. **Offer only what needs a person as a place to start**: waiting pull requests, files left to a human, merged functions that no test calls, hints left out because the code has to change first. A finished catch such as #61 is no place to start; it is
+   offered only as the catch of the night.
+2. Each place to start comes with its state, and the state limits what may be said. For anything merged the facts say in words: "The merged version is proven to change nothing but hints; it runs exactly as before. Only whether the hint describes the
+   values correctly is open." Then the check refuses claims about behaviour for merged things: behave, behaviour, break, fail, crash, unsafe, regression, bug, fix the code, differ, and their forms.
+3. The tool takes the id of the chosen place: `hand_over({ start, note, catch? })`. Names and pull requests in the note must belong to this place; a note about two places is refused.
+4. The refusal tells the model the true state, so that the second try can be right.
+5. Run `.local/live/ask.ts` twenty times on the copy in `.local/live`. Read all twenty against the facts. Put them here, unedited, each with "true" or the wrong part. Twenty of twenty have to be true; change the facts or the check until they are.
+
+### Round 4 · Live review
+
+The 19:56 copy of `night-1` has 110 newly hinted functions, 52 merged pull requests and six decisions. The first version of #61 was refused. The merged head (`57781cb5`) passed the Witness. The Reporter picked that catch separately from the note.
+
+<details>
+<summary>First series, before correcting the singular warning and the parameter advice</summary>
+
+1. **true**
+
+   > `sqlparse/filters/right_margin.py` (#32) is still waiting on review. `RightMarginFilter._process` carries old SonarQube issues, and the unused parameter `group` is still there. Decide whether to accept those old issues or fix them, and whether removing `group` belongs in this change.
+
+2. **true**
+
+   > The hint for `NameAliasMixin.get_alias` in `sqlparse/sql.py` is still open. The function can fall off the end and return `None`. Decide how to change the code before adding that hint. That prevents a wrong return description.
+
+3. **true**
+
+   > The hint for `NameAliasMixin.get_alias` in `sqlparse/sql.py` remains left out. `NameAliasMixin.get_alias` can fall off the end and return `None`. Decide how to handle that path, then add a test before adding the hint. A correct hint needs a code change first.
+
+4. **true**
+
+   > I’d start with the hint left out for `NameAliasMixin.get_alias`. The function can fall off the end and return `None`. Decide how that return value should be hinted before adding the hint. The code must change first.
+
+5. **true**
+
+   > Review of `sqlparse/engine/statement_splitter.py` (#12) is waiting on old issues in `StatementSplitter._change_splitlevel` and `StatementSplitter.process`. Decide whether to accept them or fix them first. A test with a few ordinary SQL statements through `StatementSplitter.process` would pin current splitting before that choice.
+
+6. **“should settle that decision”** — #12 has findings on three functions, not just this one.
+
+   > `sqlparse/engine/statement_splitter.py` (#12) is still waiting. SonarQube stopped it for issues that were already there. Decide whether to accept the old issues and merge, or fix them first. Reviewing `StatementSplitter._change_splitlevel` should settle that decision.
+
+7. **“callers of `group`”** — `group` is a parameter, not a function.
+
+   > `sqlparse/filters/right_margin.py` (#32) is waiting for review. SonarQube blocks `RightMarginFilter._process` for old issues and asks to drop `group`. Decide whether to accept those issues and merge or fix them first. Check callers of `group` before removing it, so they keep working.
+
+8. **true**
+
+   > In `sqlparse/sql.py`, `NameAliasMixin.get_alias` can fall off the end and return `None`. A correct hint needs the code to change first. Decide what it should return on that path before adding the hint. That return value needs to match the code before the hint can be trusted.
+
+9. **true**
+
+   > In `sqlparse/sql.py`, the hint for `NameAliasMixin.get_alias` was left out. It can fall off the end and return `None`. Decide how that missing value should be handled first.
+
+10. **true**
+
+    > `OutputFilter._process` in `sqlparse/filters/output.py` (#38) merged as a hint-only change. No test calls it. Check actual values against the hint before trusting it. A test can exercise that path.
+
+11. **“issues”** — #20 has a single old complexity warning.
+
+    > `sqlparse/filters/others.py` (#20) waits for review. `StripCommentsFilter._process` has old complexity issues that stopped the change. Decide whether to accept those issues or fix them before merge. Fixing them first keeps the change review focused.
+
+12. **“return values”** — the base method raises `NotImplementedError`; don't assume it returns normally.
+
+    > `OutputFilter._process` in `sqlparse/filters/output.py` (#38) merged with hint changes only. Tests never called it, so whether the hint matches actual values is open. Which inputs and return values should I compare to check the hint?
+
+13. **“old issues”** — the score is right, but #20 has only one issue.
+
+    > In `sqlparse/filters/others.py`, #20 is waiting. `StripCommentsFilter._process` has complexity 24 and stopped the change on old issues. Decide whether to accept those issues or fix them first. Add a test for comments before refactoring so existing behavior stays fixed.
+
+14. **true**
+
+    > `NameAliasMixin.get_alias` in `sqlparse/sql.py` is still open. It can fall off the end and return `None`. Decide the intended return value before adding the hint. A test that reaches the end would show what callers actually get.
+
+15. **“or remove the parameter”** — that alone wouldn't address the complexity warning on #32.
+
+    > The changes in `sqlparse/filters/right_margin.py` (#32) are waiting. `RightMarginFilter._process` still has old SonarQube issues, including the unused `group` parameter. Decide whether to accept those issues or remove the parameter before merging. A test for the right margin path would show whether removal matters.
+
+16. **true**
+
+    > `NameAliasMixin.get_alias` in `sqlparse/sql.py` can fall off the end and return `None`. That is why its hint was left out. The code must change first. Decide how a missing alias should be represented before adding the hint.
+
+17. **true**
+
+    > `NameAliasMixin.get_alias` in `sqlparse/sql.py` was left out because it can fall off the end and return `None`. The code must change before a hint is added. Decide the intended return value first. Then add a test.
+
+18. **true**
+
+    > `NameAliasMixin.get_alias` in `sqlparse/sql.py` can fall off the end and return `None`. Decide the intended return value before adding the hint. The code must change first. Otherwise the hint would describe an unclear return path.
+
+19. **“functions are all old complexity warnings”** — SonarQube flagged three functions. The functions aren't warnings.
+
+    > The open choice in `sqlparse/engine/statement_splitter.py` (#12) is whether to accept the existing SonarQube issues and merge, or fix them first. The splitter functions are all old complexity warnings. Decide that before review. A test around `StatementSplitter.process` can ground the decision.
+
+20. **true**
+
+    > In `sqlparse/sql.py`, a hint for `NameAliasMixin.get_alias` was left out. The function can fall off the end and return `None`. The code must change before adding that hint. Decide the intended return before touching it.
+
+</details>
+
+### Final series · 20 of 20 true
+
+Twenty consecutive runs of `.local/live/ask.ts` on the same copy. All chose `NameAliasMixin.get_alias`. I checked the notes against the method in `sqlparse/sql.py` and the omission recorded for #41 (`1f4b8b17`). The method has no hint. It can reach the end without an explicit return, so Python returns `None`. The project's mypy rejected `str | None` with “Missing return statement”. An explicit `return None` would preserve the result but would be a code change. The certificate records a call to the method, not which path it took. The tests below are suggestions, not claims that no test called it.
+
+1. **true**
+
+   > The hint for `NameAliasMixin.get_alias` in `sqlparse/sql.py` remains left out. The function can fall off the end and return `None`, so a code change comes first. Confirm that `None` result with a test before adding the hint.
+
+2. **true**
+
+   > The hint for `NameAliasMixin.get_alias` in `sqlparse/sql.py` is left out because it can fall off the end and return `None`. Confirm the existing result with a test before adding the hint. A code edit need not change that result.
+
+3. **true**
+
+   > `NameAliasMixin.get_alias` in `sqlparse/sql.py` can fall off the end and return `None`, so a correct hint needs a code change first. Confirm the existing result with a test before changing anything. That keeps the current behavior understood while the hint waits.
+
+4. **true**
+
+   > The hint for `NameAliasMixin.get_alias` in `sqlparse/sql.py` is still open. It can fall off the end and return `None`, so a code change comes first. Confirm the existing result with a test before adding the hint.
+
+5. **true**
+
+   > For `NameAliasMixin.get_alias` in `sqlparse/sql.py`, the hint is left out because it can fall off the end and return `None`. Confirm that return value with a test before adding a hint. A correct hint needs a code change first.
+
+6. **true**
+
+   > `NameAliasMixin.get_alias` in `sqlparse/sql.py` can fall off the end and return `None`. The hint was left out because a code change is needed first. Test an input with no alias to confirm that return before deciding to change the code.
+
+7. **true**
+
+   > The hint for `NameAliasMixin.get_alias` in `sqlparse/sql.py` is left out because it can return `None`. A correct hint needs a code change first. A test with a query that has no alias, checking the returned value, would confirm the existing result. Decide the code change only after that.
+
+8. **true**
+
+   > A hint for `NameAliasMixin.get_alias` in `sqlparse/sql.py` was left out because it can fall off the end and return `None`. A correct hint needs a code change first. A test over a name with no alias would confirm the actual return value before any hint is added.
+
+9. **true**
+
+   > `NameAliasMixin.get_alias` is still without a hint because it can fall off the end and return `None`. A correct hint needs a code change first. Add a test that reaches that end before deciding whether the change is warranted, so the gap is confirmed before the hint follows.
+
+10. **true**
+
+    > `NameAliasMixin.get_alias` in `sqlparse/sql.py` is left without a hint because it can return `None`. Test an input with no alias to confirm the current result before changing code for a hint. The edit may not alter the result.
+
+11. **true**
+
+    > Start with `NameAliasMixin.get_alias` in `sqlparse/sql.py`. It can fall off the end and return `None`, so adding a hint needs a code change first. Write a test that covers that path and check the return value before deciding. That confirms the existing result before any edit.
+
+12. **true**
+
+    > The hint for `NameAliasMixin.get_alias` in `sqlparse/sql.py` is still left out. A case that reaches the end can return None. Confirm that implicit return with a test before any hint, and change the code first.
+
+13. **true**
+
+    > A hint for `NameAliasMixin.get_alias` is left out because it can fall off the end and return `None`. There is no new hint to check. Confirm the existing result with a test using no alias before changing code, since a hint needs that change first.
+
+14. **true**
+
+    > Leave `NameAliasMixin.get_alias` in `sqlparse/sql.py` out for now. The hint needs a code change first, since it can fall off the end and return `None`. A test for that path should decide the next step.
+
+15. **true**
+
+    > The hint for `NameAliasMixin.get_alias` in `sqlparse/sql.py` stays out. It can fall off the end and return None, so a code change comes first. Decide whether that return is intended, then add a test that reaches the end.
+
+16. **true**
+
+    > The hint for `NameAliasMixin.get_alias` in `sqlparse/sql.py` is still open. It can fall off the end and return `None`, so a code change comes first. Cover that path with a test and check the return value before adding the hint.
+
+17. **true**
+
+    > Leave `NameAliasMixin.get_alias` alone until the code changes. It can fall off the end and return `None`, so the hint needs a change first. Confirm that path with a test first.
+
+18. **true**
+
+    > A hint for `NameAliasMixin.get_alias` in `sqlparse/sql.py` was left out. It can fall off the end and return `None`. A test that reaches the end would confirm that before any code change. Decide whether to change the code first.
+
+19. **true**
+
+    > `NameAliasMixin.get_alias` in `sqlparse/sql.py` still has no hint. It can fall off the end and return `None`, so code must change first. Confirm that `None` return with a test, then revisit the hint.
+
+20. **true**
+
+    > A hint for `NameAliasMixin.get_alias` in `sqlparse/sql.py` is left out because it can fall off the end and return `None`. That needs a code change first. Decide the intended result on that path, then cover it with a test so the next edit knows what to preserve.

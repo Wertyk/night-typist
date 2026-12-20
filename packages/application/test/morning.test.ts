@@ -366,20 +366,22 @@ it("counts legacy outcomes and omissions without treating a whole-file proof as 
   expect(f.groups.map((g) => g.cause)).toEqual(["debt", "new", "reader", "review"]);
   expect(renderMorning(f).markdown).toContain("parse");
 });
-const good = "We merged #12. Tests reached `parse`. Check #31 next.";
+const good =
+  "Look at #40. The old complexity issue affects `fn_40`. Decide whether to simplify first.";
 describe("the Reporter can only choose from the offered facts", () => {
-  function offered() {
-    return reporterOffer(mixed());
+  const offer = reporterOffer(mixed());
+  function check(note: string, pick: unknown = offer.catches[1]?.id) {
+    const start = offer.starts.find((s) => s.text.includes("#40"))?.id;
+    return validateNote(offer, { start, note, catch: pick });
   }
   it("allows offered names, counts, pull requests and another catch", () => {
-    expect(validateNote(offered(), good, offered().catches[1]?.id)).toBeNull();
-    expect(
-      validateNote(offered(), good.replace("#12", "PR 12"), offered().catches[1]?.id),
-    ).toBeNull();
+    expect(check(good)).toBeNull();
+    expect(check(good.replace("#40", "PR 40"))).toBeNull();
+    expect(check(good.replace("old complexity issue", "complexity score of 40"))).toBeNull();
     expect(
       renderMorning(mixed(), {
         note: good,
-        catch: offered().catches[1]?.id ?? "",
+        catch: offer.catches[1]?.id ?? "",
         author: "Reporter",
       }).markdown,
     ).toContain("Replace this hint");
@@ -404,13 +406,11 @@ describe("the Reporter can only choose from the offered facts", () => {
     "1.7 cases",
     "word ".repeat(71),
   ])("rejects %s", (prefix) => {
-    expect(
-      validateNote(offered(), `${prefix}. Tests ran. Still waiting.`, offered().catches[0]?.id),
-    ).toBeTruthy();
+    expect(check(`${prefix}. Look at \`fn_40\`. Still waiting.`)).toBeTruthy();
   });
   it("requires a short note and a valid catch id", () => {
-    expect(validateNote(offered(), good, "invented")).toBeTruthy();
-    expect(validateNote(offered(), " ", null)).toBeTruthy();
-    expect(validateNote(offered(), "One sentence.", offered().catches[0]?.id)).toBeTruthy();
+    expect(check(good, "invented")).toBeTruthy();
+    expect(check(" ", null)).toBeTruthy();
+    expect(check("Read #40.")).toBeTruthy();
   });
 });
