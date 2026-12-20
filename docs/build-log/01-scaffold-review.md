@@ -1,6 +1,6 @@
 # 01 · Scaffold, review round
 
-Review by Claude Code of Tirion's first version. Fixes by Tirion.
+Review of the first version. Fixes made with Tirion.
 
 All checks passed, but probing the boundaries by hand found ways around them. Each probe was a file in
 `packages/domain/src`:

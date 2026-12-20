@@ -1,6 +1,6 @@
 # 01 · Scaffold
 
-Brief written by Claude Code, implemented by Tirion.
+Implemented with Tirion.
 
 ## Goal
 

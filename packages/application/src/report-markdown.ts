@@ -1,0 +1,30 @@
+import type { ReportData, ReportLine } from "./build-report.ts";
+
+function evidenceSuffix(line: ReportLine): string {
+  const entries = Object.entries(line.evidence).filter(([, value]) => value !== "");
+  if (entries.length === 0) return "";
+  return ` (${entries.map(([key, value]) => `${key}: ${value}`).join(", ")})`;
+}
+
+function section(title: string, lines: readonly ReportLine[]): string[] {
+  if (lines.length === 0) return [`## ${title}`, "", "_None._", ""];
+  return [`## ${title}`, "", ...lines.map((line) => `- ${line.text}${evidenceSuffix(line)}`), ""];
+}
+
+/** A pure renderer: the report data is produced by `buildReport`; this only turns it into text. */
+export function renderReport(data: ReportData): string {
+  const { numbers } = data;
+  return [
+    "# Night shift report",
+    "",
+    `- Batches: ${numbers.batches}`,
+    `- Merged: ${numbers.merged}`,
+    `- Parked (need a decision): ${numbers.parked}`,
+    `- Attempts: ${numbers.attempts}`,
+    "",
+    ...section("Merged", data.merged),
+    ...section("Needs a decision", data.needsDecision),
+    ...section("Went wrong", data.wentWrong),
+    ...section("Crashes and resumes", data.crashesAndResumes),
+  ].join("\n");
+}
