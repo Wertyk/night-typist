@@ -328,22 +328,29 @@ it("isolates the Typist, blocks questions and previews by absolute path without 
     });
   expect(check().stdout).toContain("CERTIFIED preview");
   for (const term of [
-    "--tests pkg/tests --tests it's a path",
-    "--python-path src",
+    `--tests ${tree.path}/pkg/tests --tests ${tree.path}/it's a path`,
+    `--python-path ${tree.path}/src`,
     "--min-python 3.10",
-    "--file sample.py",
+    `--file ${tree.path}/sample.py`,
   ])
     expect(check().stdout).toContain(term);
   expect(await git(tree.path, "status", "--porcelain")).toBe("");
   executable(
     join(bin, "witness"),
-    `if [ "$1" = preview ]; then exit 2; fi; echo '{"verdict":"needs_human","reasons":[{"code":"test","message":"ambiguous"}]}';exit 3`,
+    `if [ "$1" = preview ]; then exit 2; fi
+     printf '%s\\n' "$PWD" "$@" > '${state}/fallback-args'
+     echo '{"verdict":"needs_human","reasons":[{"code":"test","message":"ambiguous"}]}';exit 3`,
   );
   writeFileSync(
     join(tree.path, batch.file),
     "from __future__ import annotations\ndef f() -> None: pass\n",
   );
   expect(check().stdout).toContain("NEEDS HUMAN");
+  const [clone, ...args] = readFileSync(join(state, "fallback-args"), "utf8").split("\n");
+  expect(clone).not.toBe(tree.path);
+  for (const name of [batch.file, "pkg/tests", "it's a path", "src"]) {
+    expect(args).toContain(`${clone}/${name}`);
+  }
   expect(await git(tree.path, "rev-parse", "HEAD")).toBe(base);
 }, 15000);
 it.each([
@@ -524,6 +531,63 @@ it("doctor refuses a gap, then pins the same preflight paths for the room and a 
   }
 });
 
+it("keeps option-like file, test and source names out of the option parser", async () => {
+  const { state, tree, bench, base } = await repo();
+  const file = "--help.py";
+  writeFileSync(join(tree.path, file), "def f(): pass\n");
+  const { headSha } = await bench.commit(tree, file, 1);
+  vi.stubEnv("PATH", `${state}:${process.env.PATH}`);
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
+  const trace = join(state, "trace");
+  const inventory = { schema_version: 1, sha: headSha, files: [], interpreters: {} };
+  writeFileSync(
+    join(state, "uv"),
+    `#!/bin/sh
+printf '%s\\n' "$@" >> '${trace}'
+case "$*" in *"witness survey"*) echo '${JSON.stringify(inventory)}'; exit 0;; esac
+exit 2`,
+    { mode: 0o755 },
+  );
+  const cli = witnessCli({
+    repo: tree.path,
+    files: "-*.py",
+    tests: "--collect-only",
+    pythonPath: ["-src"],
+    minPython: "3.14",
+  });
+  await expect(cli.certify(tree, file, headSha)).rejects.toThrow("witness_error");
+  const argv = readFileSync(trace, "utf8").split("\n");
+  expect(argv).toContain("--files=-*.py");
+  for (const name of [file, "--collect-only", "-src"]) {
+    expect(argv).not.toContain(name);
+    expect(argv).toContain(join(tree.path, name));
+  }
+  expect(argv.indexOf("--")).toBeGreaterThan(0);
+  expect(argv.indexOf("--")).toBeLessThan(argv.indexOf("witness"));
+  const { room } = await import("../src/tirion-typist/room.ts");
+  const bin = join(state, ".venv/bin");
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(bin, "witness"), `#!/bin/sh\nprintf '%s\\n' "$@"`, { mode: 0o755 });
+  await room(
+    state,
+    tree.path,
+    { witnessProject: state, tests: ["--collect-only"], pythonPath: ["-src"], minPython: "3.14" },
+    file,
+  );
+  const check = spawnSync("./.typist/check", [file], { cwd: tree.path, encoding: "utf8" });
+  expect(check.status).toBe(0);
+  for (const name of [file, "--collect-only", "-src"])
+    expect(check.stdout.split("\n")).toContain(join(tree.path, name));
+  await expect(cli.certify(tree, "../escape.py", headSha)).rejects.toThrow(/checkout/);
+  await fs.symlink(state, join(tree.path, "outside"));
+  await expect(cli.certify(tree, "outside/trace", headSha)).rejects.toThrow(/checkout/);
+  await expect(cli.certify(tree, file, "--help")).rejects.toThrow(/object id/i);
+  await expect(bench.diff("--help", base)).rejects.toThrow(/object id/i);
+  await expect(bench.create("--help", batch, 2)).rejects.toThrow(/object id/i);
+});
+
 it("pins interpreters when recovery certifies a moved-base merge before doctor", async () => {
   const { state, bench, tree, base } = await repo();
   writeFileSync(join(tree.path, "other"), "parallel change");
@@ -681,12 +745,14 @@ it("supervises the real wrapper; neither child gets git credentials in argv or e
   expect(log).not.toContain("GITHUB_TOKEN");
   expect(log.match(/witness certify/g)).toHaveLength(5);
   expect(log).toContain("--files *.py --files more/*.py");
-  expect(log).toContain("--tests tests --tests other");
+  expect(log).toContain(`--tests ${tree.path}/tests --tests ${tree.path}/other`);
   expect(
     log.match(/--interpreter 3.13=\/some path\/python --interpreter 3.14=\/another\/python/g),
   ).toHaveLength(5);
   expect(log.match(/--static-only 3.7 --static-only 3.8/g)).toHaveLength(5);
-  expect(log.match(/--python-path src --python-path more/g)).toHaveLength(8);
+  expect(log.split(`--python-path ${tree.path}/src --python-path ${tree.path}/more`)).toHaveLength(
+    9,
+  );
   for (const text of [
     "--cd",
     tree.path,

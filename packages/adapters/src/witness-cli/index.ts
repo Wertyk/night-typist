@@ -1,12 +1,21 @@
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import type { Surveyor, WitnessBench } from "@night-typist/application";
 import { z } from "zod";
+import type { Target } from "../config.ts";
 import { Misconfiguration } from "../failures.ts";
-import { git } from "../git-workbench/index.ts";
+import { git, gitObjectId } from "../git-workbench/index.ts";
 import { whileLocked } from "../housekeeping.ts";
 import { command } from "../process.ts";
-import { interpreters, type PythonOptions, pythonFlags, surveyedPython } from "./python.ts";
+import {
+  checkoutPath,
+  fileGlobs,
+  interpreters,
+  type PythonOptions,
+  pythonFlags,
+  selectionFlags,
+  surveyedPython,
+} from "./python.ts";
 
 const fn = z.object({ qualname: z.string(), line: z.number(), annotated: z.boolean() });
 const survey = z.object({
@@ -58,7 +67,7 @@ type Options = PythonOptions & {
   minPython: string;
   tests: string | string[];
   witnessProject?: string;
-  stubs?: { package: string } | undefined;
+  stubs?: Target["stubs"];
 };
 export class WitnessError extends Error {
   constructor() {
@@ -73,15 +82,13 @@ export function checkWitness(project: string) {
 }
 export function witnessCli(options: Options) {
   let paths = options[surveyedPython];
-  const flags = (key: string, values: string | string[]) =>
-    [values].flat().flatMap((v) => [key, v]);
-  const roots = flags(
-    "--python-path",
-    options.pythonPath?.length === 1 && options.pythonPath[0] === "."
-      ? []
-      : (options.pythonPath ?? []),
-  );
-  const prefix = ["run", "--frozen", "--project", options.witnessProject ?? "witness"];
+  const prefix = [
+    "run",
+    "--frozen",
+    "--project",
+    resolve(options.witnessProject ?? "witness"),
+    "--",
+  ];
   function run(args: string[]) {
     return whileLocked(
       () => command("uv", [...prefix, "witness", ...args], process.cwd(), {}, 1_800_000),
@@ -122,9 +129,9 @@ export function witnessCli(options: Options) {
         [
           "survey",
           "--repo",
-          options.repo,
-          ...flags("--files", options.files),
-          ...roots,
+          resolve(options.repo),
+          ...fileGlobs(options.files),
+          ...selectionFlags(options.repo, options.pythonPath),
           ...required,
           ...(preflight && options.stubs ? ["--forbid-stubs", options.stubs.package] : []),
         ],
@@ -147,25 +154,26 @@ export function witnessCli(options: Options) {
       );
     },
     async certify(tree, file, headSha) {
-      const baseSha = await git(tree.path, "rev-parse", `${headSha}^`);
+      gitObjectId(headSha);
+      const target = checkoutPath(tree.path, file);
+      const baseSha = gitObjectId(await git(tree.path, "rev-parse", "--verify", "HEAD^"));
       // Recovery can recheck a moved-base merge before doctor or planning runs.
       if (!paths) await cli.survey();
       return invoke(
         [
           "certify",
           "--repo",
-          tree.path,
+          resolve(tree.path),
           "--base",
           baseSha,
           "--head",
           headSha,
           "--file",
-          file,
+          target,
           "--min-python",
           options.minPython,
           ...pythonFlags(options, paths),
-          ...flags("--tests", options.tests),
-          ...roots,
+          ...selectionFlags(tree.path, options.pythonPath, options.tests),
         ],
         (text, code) => {
           const c = certificate.parse(JSON.parse(text));

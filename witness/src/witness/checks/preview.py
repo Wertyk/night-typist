@@ -6,15 +6,20 @@ import os
 import shutil
 from pathlib import Path
 
+from witness.checks.git import resolve_commit
 from witness.checks.process import run
 from witness.errors import WitnessError
 
 
-def _git(repo: Path, *args: str, stdin: str | None = None) -> str:
+def _git_env() -> dict[str, str]:
     # Never let inherited Git directory/index settings redirect a write to the original.
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     env["GIT_CONFIG_GLOBAL"] = os.devnull
-    result = run(["git", "--no-optional-locks", "-C", str(repo), *args], env=env, stdin=stdin)
+    return env
+
+
+def _git(repo: Path, *args: str, stdin: str | None = None) -> str:
+    result = run(["git", "--no-optional-locks", *args], cwd=str(repo), env=_git_env(), stdin=stdin)
     if result.returncode:
         raise WitnessError(f"preview git {args[0]} failed: {result.stderr.strip()}")
     return result.stdout
@@ -45,7 +50,7 @@ def preview_commit(repo: Path, base: str, destination: Path) -> tuple[str, str] 
 
     if Path(_git(repo, "rev-parse", "--show-toplevel").strip()).resolve() != repo:
         raise WitnessError("--repo must be the root of the checkout")
-    sha = _git(repo, "rev-parse", "--verify", "--end-of-options", f"{base}^{{commit}}").strip()
+    sha = resolve_commit(repo, base, env=_git_env())
     _git(
         repo,
         "clone",
@@ -53,8 +58,8 @@ def preview_commit(repo: Path, base: str, destination: Path) -> tuple[str, str] 
         "--no-hardlinks",
         "--no-checkout",
         "--",
-        str(repo),
-        str(destination),
+        ".",
+        str(destination.resolve()),
     )
     _copy_files(repo, destination)
     if not _git(destination, "diff", "--cached", "--name-only", "-z", sha, "--"):

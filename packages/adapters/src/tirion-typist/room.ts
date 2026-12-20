@@ -13,7 +13,12 @@ import { dirname, join, resolve } from "node:path";
 import { git } from "../git-workbench/index.ts";
 import { writeJson } from "../journal/index.ts";
 import { childEnv, privateTemp, command as run } from "../process.ts";
-import { type PythonOptions, pythonFlags } from "../witness-cli/python.ts";
+import {
+  checkoutPath,
+  type PythonOptions,
+  pythonFlags,
+  selectionFlags,
+} from "../witness-cli/python.ts";
 
 export const root = resolve(import.meta.dirname, "../../../..");
 export type RoomOptions = PythonOptions & {
@@ -48,20 +53,18 @@ export async function room(state: string, path: string, options: RoomOptions, fi
     "--min-python",
     options.minPython,
     ...pythonFlags(options),
-    ...options.tests.flatMap((t) => ["--tests", t]),
-    ...(options.pythonPath.length === 1 && options.pythonPath[0] === "."
-      ? []
-      : options.pythonPath.flatMap((p) => ["--python-path", p])),
+    ...selectionFlags(path, options.pythonPath, options.tests),
   ];
   const checker = join(root, "bin/check-hints.sh");
   const guard = file ? `[ "$1" = ${quote(file)} ] || exit 2` : "";
+  const operand = file ? quote(checkoutPath(path, file)) : '"$PWD/$1"';
   const launcher = `#!/bin/sh
 set -eu
 export TMPDIR=${quote(tmp)}
 ${guard}
-/bin/sh ${quote(checker)} ${quote(bin)} "$1" ${args.map(quote).join(" ")}
+/bin/sh -- ${quote(checker)} ${quote(bin)} ${operand} ${args.map(quote).join(" ")}
 saved=$(mktemp .typist/preview.XXXXXXXX)
-cp -p "./$1" "$saved"
+cp -p -- ${operand} "$PWD/$saved"
 mv "$saved" .typist/certified
 `;
   writeFileSync(join(dir, "check"), launcher, { mode: 0o700 });
@@ -83,7 +86,7 @@ mv "$saved" .typist/certified
         if (readFileSync(target).equals(readFileSync(saved))) return true;
         const result = await run(
           "/bin/sh",
-          [checker, bin, file, ...args],
+          ["--", checker, bin, checkoutPath(path, file), ...args],
           path,
           { HOME: home, TMPDIR: tmp },
           1_800_000,

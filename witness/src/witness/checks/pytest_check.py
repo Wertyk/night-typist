@@ -41,22 +41,19 @@ def run_suite(
     env.pop("PYTHONPATH", None)
     env["PYTHONSAFEPATH"] = "1"
     env["PYTHONDONTWRITEBYTECODE"] = "1"
-    argv = [
-        sys.executable,
-        "-m",
-        "witness.checks._recorder_runner",
-        "--repo",
-        str(repo),
-        "--file",
-        file,
-    ]
-    for path in (tests,) if isinstance(tests, str) else tests:
-        argv.extend(["--tests", path])
-    for path in python_path:
-        argv.extend(["--python-path", path])
-    if not record:
-        argv.append("--plain")
-    proc = run(argv, cwd=str(repo), timeout=timeout, env=env)
+    selection = {
+        "file": file,
+        "tests": [tests] if isinstance(tests, str) else list(tests),
+        "python_path": list(python_path),
+        "record": record,
+    }
+    proc = run(
+        [sys.executable, "-m", "witness.checks._recorder_runner"],
+        cwd=str(repo),
+        timeout=timeout,
+        env=env,
+        stdin=json.dumps(selection),
+    )
     if proc.returncode != 0:
         raise WitnessError(f"test runner crashed: {proc.stderr.strip() or proc.stdout.strip()}")
 

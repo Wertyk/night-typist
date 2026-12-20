@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from witness.checks.git import resolve_inside
 from witness.checks.process import run
 from witness.checks.sources import source_roots
 from witness.errors import WitnessError
@@ -82,7 +83,8 @@ def run_mypy(
             str(cache_dir / "cache"),
             "--config-file",
             str(config),
-            str(directory / file),
+            "--",
+            str(resolve_inside(directory, file, "--file")),
         ],
         cwd=str(cache_dir),
         env=env,
