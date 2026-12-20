@@ -36,6 +36,7 @@ REQUIRED_CHECKS = (
     "syntax",
     "comments",
     "same_program",
+    "imports",
     "mypy",
     "tests",
     "runtime_evidence",
@@ -81,7 +82,7 @@ def decide_verdict(checks: list[Check], reasons: list[Reason]) -> Verdict:
 
     if any(reason.code in REJECTION_CODES for reason in reasons):
         return "rejected"
-    if any(reason.code == "runtime_reader" for reason in reasons):
+    if any(reason.code in {"runtime_reader", "import_unverified"} for reason in reasons):
         return "needs_human"
     statuses = {check.name: check.status for check in checks}
     if all(statuses.get(name) == "passed" for name in REQUIRED_CHECKS):
@@ -124,6 +125,8 @@ class Certificate:
     checks: list[Check] = field(default_factory=list)
     reasons: list[Reason] = field(default_factory=list)
     tools: dict[str, str] = field(default_factory=dict)
+    imported_versions: list[str] = field(default_factory=list)
+    static_only_versions: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -140,4 +143,6 @@ class Certificate:
             "checks": [check.to_dict() for check in self.checks],
             "reasons": [reason.to_dict() for reason in self.reasons],
             "tools": self.tools,
+            "imported_versions": self.imported_versions,
+            "static_only_versions": self.static_only_versions,
         }

@@ -5,11 +5,14 @@ import { z } from "zod";
 import { Misconfiguration } from "../failures.ts";
 import { git } from "../git-workbench/index.ts";
 import { command } from "../process.ts";
+import { interpreters, type PythonOptions, pythonFlags, surveyedPython } from "./python.ts";
 
 const fn = z.object({ qualname: z.string(), line: z.number(), annotated: z.boolean() });
 const survey = z.object({
   schema_version: z.literal(1),
   sha: z.string(),
+  available_versions: z.array(z.string()).optional(),
+  interpreters: interpreters.optional(),
   files: z.array(
     z.object({
       path: z.string(),
@@ -25,6 +28,8 @@ const certificate = z.object({
   base_sha: z.string(),
   file: z.string(),
   min_python: z.string(),
+  imported_versions: z.array(z.string()).optional(),
+  static_only_versions: z.array(z.string()).optional(),
   verdict: z.enum(["certified", "rejected", "needs_human"]),
   ast_sha256: z.string(),
   file_sha256: z.string(),
@@ -41,7 +46,7 @@ const certificate = z.object({
     }),
   ),
 });
-type Options = {
+type Options = PythonOptions & {
   repo: string;
   files: string | string[];
   pythonPath?: string[];
@@ -60,7 +65,8 @@ export function checkWitness(project: string) {
     throw new Misconfiguration(`Missing Witness CLI at ${project}`);
   return project;
 }
-export function witnessCli(options: Options): Surveyor & WitnessBench {
+export function witnessCli(options: Options) {
+  let paths = options[surveyedPython];
   const flags = (key: string, values: string | string[]) =>
     [values].flat().flatMap((v) => [key, v]);
   const roots = flags(
@@ -75,8 +81,16 @@ export function witnessCli(options: Options): Surveyor & WitnessBench {
   }
   async function invoke<T>(args: string[], decode: (text: string, code: number) => T) {
     for (let i = 0; i < 2; i++) {
-      const { code, stdout } = await run(args);
-      if (code === 2) continue;
+      const { code, stdout, stderr } = await run(args);
+      if (code === 2) {
+        // Forward only the machine prerequisite, never arbitrary tool diagnostics.
+        const missing = stderr.match(
+          /^witness failed: missing Python interpreter for ([\d., ]+)$/m,
+        );
+        if (args[0] === "survey" && missing)
+          throw new Misconfiguration(`Missing Python interpreter for ${missing[1]}.`);
+        continue;
+      }
       try {
         return decode(stdout, code);
       } catch {
@@ -86,14 +100,29 @@ export function witnessCli(options: Options): Surveyor & WitnessBench {
     throw new WitnessError();
   }
   return {
-    async survey() {
+    async survey(preflight = false) {
+      // A regular survey lists what is installed. Doctor requires a complete
+      // matrix, including on resume, before constructing either adapter.
+      const required = preflight
+        ? ["--min-python", options.minPython, ...pythonFlags(options, {})]
+        : [];
       return invoke(
-        ["survey", "--repo", options.repo, ...flags("--files", options.files), ...roots],
+        [
+          "survey",
+          "--repo",
+          options.repo,
+          ...flags("--files", options.files),
+          ...roots,
+          ...required,
+        ],
         (text, code) => {
           if (code !== 0) throw new WitnessError();
           const data = survey.parse(JSON.parse(text));
+          paths ??= data.interpreters;
           return {
             sha: data.sha,
+            ...(data.interpreters && { interpreters: data.interpreters }),
+            ...(data.available_versions && { availableVersions: data.available_versions }),
             files: data.files.map((f) => ({
               path: f.path,
               contentHash: f.content_hash,
@@ -119,6 +148,7 @@ export function witnessCli(options: Options): Surveyor & WitnessBench {
           file,
           "--min-python",
           options.minPython,
+          ...pythonFlags(options, paths),
           ...flags("--tests", options.tests),
           ...roots,
         ],
@@ -138,6 +168,8 @@ export function witnessCli(options: Options): Surveyor & WitnessBench {
             baseSha,
             file,
             minPython: c.min_python,
+            ...(c.imported_versions && { importedVersions: c.imported_versions }),
+            ...(c.static_only_versions && { staticOnlyVersions: c.static_only_versions }),
             verdict: c.verdict,
             astSha256: c.ast_sha256,
             fileSha256: c.file_sha256,
@@ -150,5 +182,5 @@ export function witnessCli(options: Options): Surveyor & WitnessBench {
         },
       );
     },
-  };
+  } satisfies Surveyor & WitnessBench;
 }

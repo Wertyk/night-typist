@@ -7,6 +7,8 @@ export type Certificate = {
   readonly astSha256: string;
   readonly fileSha256: string;
   readonly minPython: string;
+  readonly importedVersions?: readonly string[];
+  readonly staticOnlyVersions?: readonly string[];
   readonly anyCount: number;
   readonly tools: Readonly<Record<string, string>>;
   readonly reasons: readonly {

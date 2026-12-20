@@ -14,6 +14,8 @@ _FILE = "src/cachepkg/keys.py"
 _BASE = "from helper import value\ndef key(x): return value(x)\n"
 _HINT = "from __future__ import annotations\n" + _BASE.replace("key(x)", "key(x: int) -> int")
 _OPTIONS = [
+    "--min-python",
+    "3.11",
     "--python-path",
     "lib",
     "--python-path",
@@ -126,7 +128,19 @@ def test_package_initializer_has_the_package_module_name(
         base_files={"tests/test_key.py": "from cachepkg import key\ndef test_key(): key('bad')\n"},
     )
     (repo / file).write_text("from __future__ import annotations\ndef key(x: int): return x\n")
-    code = main(["preview", "--repo", str(repo), "--file", file, "--python-path", "src"])
+    code = main(
+        [
+            "preview",
+            "--repo",
+            str(repo),
+            "--file",
+            file,
+            "--python-path",
+            "src",
+            "--min-python",
+            "3.11",
+        ]
+    )
     result = capsys.readouterr()
     assert code == 1, result
     assert "parameter x" in result.out

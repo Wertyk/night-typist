@@ -18,7 +18,7 @@ _HINT = "from __future__ import annotations\ndef echo(x: int) -> int:\n    retur
 
 
 def _preview(repo: Path, capsys: pytest.CaptureFixture[str], code: int, *args: str) -> list[str]:
-    actual = main(["preview", "--repo", str(repo), "--file", _FILE, *args])
+    actual = main(["preview", "--repo", str(repo), "--file", _FILE, "--min-python", "3.11", *args])
     captured = capsys.readouterr()
     assert actual == code, captured
     assert not captured.err
@@ -137,7 +137,15 @@ def test_absolute_entrypoint_without_a_venv_on_path(tmp_path: Path, command: str
         head=_HINT if command == "certify" else _BASE,
         base_files={"tests/test_echo.py": "from pkg.mod import echo\ndef test_it(): echo('bad')\n"},
     )
-    args = [command, "--file", _FILE]
+    args = [
+        command,
+        "--file",
+        _FILE,
+        "--min-python",
+        "3.14",
+        "--interpreter",
+        f"3.14={sys.executable}",
+    ]
     if command == "certify":
         args.extend(["--repo", str(repo), "--base", base, "--head", head])
     else:

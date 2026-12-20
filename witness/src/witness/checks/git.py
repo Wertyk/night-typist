@@ -103,15 +103,22 @@ def mode_changes(repo: Path, base: str, head: str) -> list[str]:
 def file_at(repo: Path, sha: str, path: str) -> bytes:
     """Read ``path`` as it exists in ``sha`` from the object database."""
 
-    proc = run(["git", "-C", str(repo), "show", f"{sha}:{path}"])
+    proc = subprocess.run(
+        ["git", "-C", str(repo), "cat-file", "blob", f"{sha}:{path}"],
+        capture_output=True,
+        timeout=300,
+        check=False,
+    )
     if proc.returncode != 0:
-        raise WitnessError(f"could not read {path} at {sha}: {proc.stderr.strip()}")
-    return proc.stdout.encode("utf-8")
+        detail = proc.stderr.decode("utf-8", "replace").strip()
+        raise WitnessError(f"could not read {path} at {sha}: {detail}")
+    return proc.stdout
 
 
-def export_tree(repo: Path, sha: str, destination: Path) -> None:
-    """Export the whole tree at ``sha`` into ``destination`` without touching the repo."""
+def export_tree(repo: Path, sha: str, destination: Path) -> Path:
+    """Export the tree and return its canonical root, even under a symlinked TMPDIR."""
 
+    destination = destination.resolve()
     destination.mkdir(parents=True, exist_ok=True)
     proc = subprocess.run(
         ["git", "-C", str(repo), "archive", "--format=tar", sha],
@@ -122,6 +129,7 @@ def export_tree(repo: Path, sha: str, destination: Path) -> None:
         raise WitnessError(f"git archive failed: {proc.stderr.decode('utf-8', 'replace').strip()}")
     with tarfile.open(fileobj=io.BytesIO(proc.stdout), mode="r:") as tar:
         tar.extractall(path=destination, filter="data")
+    return destination
 
 
 def make_temp_dir(prefix: str) -> Path:

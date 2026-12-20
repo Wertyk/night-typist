@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import ast
+import copy
 import difflib
+from collections.abc import Iterator
 from dataclasses import dataclass
 
 
@@ -47,7 +49,7 @@ def _identity(stmt: ast.stmt) -> tuple[str, object]:
     ):
         return ("Assign", stmt.targets[0].id)
     if isinstance(stmt, ast.If) and isinstance(stmt.test, ast.Name):
-        return ("If", stmt.test.id)
+        return ("If", ast.dump(stmt))
     return ("other", ast.dump(stmt))
 
 
@@ -123,6 +125,33 @@ def _first_change(
     return _first_function_and_line(additions)
 
 
+def _bindings(stmt: ast.stmt) -> Iterator[ast.stmt]:
+    """Split hint imports into ordered, individually comparable bindings."""
+    if isinstance(stmt, ast.Import | ast.ImportFrom):
+        for alias in stmt.names:
+            single = copy.copy(stmt)
+            single.names = [alias]
+            yield single
+    elif (
+        isinstance(stmt, ast.If)
+        and isinstance(stmt.test, ast.Name)
+        and stmt.test.id == "TYPE_CHECKING"
+        and not stmt.orelse
+        and all(isinstance(s, ast.Import | ast.ImportFrom) for s in stmt.body)
+    ):
+        for child in stmt.body:
+            for binding in _bindings(child):
+                guard = copy.copy(stmt)
+                guard.body = [binding]
+                yield guard
+    else:
+        yield stmt
+
+
+def _by_binding(tree: ast.Module) -> ast.Module:
+    return ast.Module(body=[node for stmt in tree.body for node in _bindings(stmt)])
+
+
 def compare(base: ast.Module, head: ast.Module) -> CompareResult:
     """Compare two already-stripped trees at module level.
 
@@ -132,6 +161,7 @@ def compare(base: ast.Module, head: ast.Module) -> CompareResult:
     statements that changed in place (replacements).
     """
 
+    base, head = _by_binding(base), _by_binding(head)
     base_ids = [_identity(stmt) for stmt in base.body]
     head_ids = [_identity(stmt) for stmt in head.body]
     matcher = difflib.SequenceMatcher(None, base_ids, head_ids, autojunk=False)

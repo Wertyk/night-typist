@@ -65,10 +65,11 @@ def test_strip_annotations_turns_annassign_with_value_into_assign() -> None:
     assert isinstance(stripped.body[0], ast.Assign)
 
 
-def test_strip_annotations_removes_bare_annotation() -> None:
+def test_strip_annotations_preserves_bare_declaration_at_its_site() -> None:
     tree = parse_source("x: int\n", (3, 7))
     stripped = strip_annotations(tree)
-    assert stripped.body == []
+    assert ast.compare(stripped, tree)
+    assert ast_sha256(tree) != ast_sha256(ast.parse(""))
 
 
 def test_ast_sha256_ignores_annotations_and_positions() -> None:

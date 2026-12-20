@@ -7,6 +7,7 @@ import hashlib
 from collections.abc import Sequence
 from pathlib import Path
 
+from witness.checks import imports
 from witness.checks.git import ensure_clean, head_sha, resolve_inside, tracked_files
 from witness.checks.sources import source_roots
 from witness.core.annotations import complexity, fully_annotated, functions
@@ -36,7 +37,11 @@ def _survey_file(repo: Path, path: str) -> dict[str, object]:
 
 
 def survey(
-    repo: Path, patterns: list[str], python_path: Sequence[str] = (".",), tests: Sequence[str] = ()
+    repo: Path,
+    patterns: list[str],
+    python_path: Sequence[str] = (".",),
+    tests: Sequence[str] = (),
+    matrix: imports.ImportMatrix | None = None,
 ) -> dict[str, object]:
     repo = repo.resolve()
     sha = head_sha(repo)
@@ -55,4 +60,11 @@ def survey(
     ]
     if not files:
         raise WitnessError("no tracked files matched --files")
-    return {"schema_version": 1, "sha": sha, "files": files}
+    installed = imports.interpreters() if matrix is None else matrix.required()
+    return {
+        "schema_version": 1,
+        "sha": sha,
+        "files": files,
+        "available_versions": list(installed),
+        "interpreters": installed,
+    }

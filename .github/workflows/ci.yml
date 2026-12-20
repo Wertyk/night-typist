@@ -41,6 +41,9 @@ jobs:
       - name: Install Node dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Install Witness import test interpreters
+        run: uv python install 3.11 3.12 3.13 3.14
+
       - name: Install Python dependencies
         working-directory: witness
         run: uv sync --frozen

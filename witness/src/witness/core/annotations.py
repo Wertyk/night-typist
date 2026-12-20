@@ -17,8 +17,7 @@ class _AnnotationStripper(ast.NodeTransformer):
 
     - Parameter and return annotations are dropped.
     - ``AnnAssign`` with a value becomes a plain ``Assign``.
-    - ``AnnAssign`` without a value (a bare annotation) is removed entirely; bare
-      annotations are checked separately because stripping makes them invisible.
+    - Bare declarations are statements: keep their exact position, scope and target.
     """
 
     def _strip_args(self, args: ast.arguments) -> None:
@@ -39,10 +38,10 @@ class _AnnotationStripper(ast.NodeTransformer):
         self._strip_args(node.args)
         return node
 
-    def visit_AnnAssign(self, node: ast.AnnAssign) -> ast.AST | None:
+    def visit_AnnAssign(self, node: ast.AnnAssign) -> ast.AST:
         self.generic_visit(node)
         if node.value is None:
-            return None
+            return node
         return ast.Assign(
             targets=[node.target],
             value=node.value,
@@ -54,7 +53,7 @@ class _AnnotationStripper(ast.NodeTransformer):
 
 
 def strip_annotations(tree: ast.Module) -> ast.Module:
-    """Return a deep copy of ``tree`` with all annotations removed."""
+    """Erase hints, never declarations, from a deep copy."""
 
     stripped = _AnnotationStripper().visit(copy.deepcopy(tree))
     assert isinstance(stripped, ast.Module)

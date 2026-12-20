@@ -76,7 +76,7 @@ def run_certify(
     head: str,
     file: str,
     *,
-    min_python: str | None = "3.7",
+    min_python: str | None = "3.11",
     tests: str | None = None,
 ) -> tuple[int, dict[str, Any] | None, str]:
     """Run ``witness certify`` in-process; return exit code, certificate and stderr."""
