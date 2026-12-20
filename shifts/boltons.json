@@ -1,0 +1,10 @@
+{
+  "fork": "Wertyk/boltons",
+  "base": "master",
+  "project": "Wertyk_boltons",
+  "files": "boltons/*.py",
+  "tests": "tests",
+  "minPython": "3.7",
+  "maxFunctions": 5,
+  "email": "Wertyk@users.noreply.github.com"
+}

@@ -85,6 +85,7 @@ const ALLOWED_DEPENDENCIES: Record<string, readonly string[]> = {
   "packages/application": ["@night-typist/domain"],
   "packages/adapters": [
     "@future-agi/omega-core",
+    "zod",
     "@night-typist/application",
     "@night-typist/domain",
   ],

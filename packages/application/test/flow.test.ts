@@ -2,6 +2,7 @@ import type { Survey } from "@night-typist/domain";
 import { describe, expect, it } from "vitest";
 import {
   annotateBatch,
+  assessAnnotation,
   awaitGate,
   buildReport,
   claimBatch,
@@ -43,6 +44,32 @@ async function planOneBatch(d: ReturnType<typeof deps>) {
 }
 
 describe("a full batch", () => {
+  it("can park a dispatch or claim error before any attempt without making up a claim", async () => {
+    const d = deps();
+    const ref = { ...(await planOneBatch(d)), attempt: 0 };
+    const parked = await parkBatch(d, ref, "unable to claim");
+    expect(parked).toMatchObject({
+      value: { batch: { state: "parked", attempts: [], note: "unable to claim" } },
+    });
+    expect(await parkBatch(d, ref, "lost receipt")).toEqual(parked);
+  });
+  it("publishes only complete certificates and never approves a merge at preflight", async () => {
+    const d = deps();
+    const ref = await planOneBatch(d);
+    await claimBatch(d, ref);
+    expect(await assessAnnotation(d, ref)).toMatchObject({ ok: false });
+    await annotateBatch(d, ref, "type f");
+    await witnessBatch(d, ref);
+    expect(await assessAnnotation(d, ref)).toEqual({ ok: true, value: { kind: "publish" } });
+    const b = await d.store.load(ref.batchId);
+    const attempt = b?.attempts[0];
+    if (!b || !attempt?.certificate) throw new Error("missing attempt");
+    await d.store.save({
+      ...b,
+      attempts: [{ ...attempt, certificate: { ...attempt.certificate, checks: [] } }],
+    });
+    expect(await assessAnnotation(d, ref)).toMatchObject({ value: { kind: "human" } });
+  });
   it("passes at the first attempt and merges", async () => {
     const d = deps();
     const ref = await planOneBatch(d);

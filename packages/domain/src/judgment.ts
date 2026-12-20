@@ -22,7 +22,7 @@ const requiredChecks = [
   "runtime_evidence",
 ];
 
-function checksPassed(certificate: Certificate) {
+export function checksPassed(certificate: Certificate) {
   const missing = new Set(requiredChecks);
   for (const check of certificate.checks) {
     if (check.status !== "passed" || !missing.delete(check.name)) return false;

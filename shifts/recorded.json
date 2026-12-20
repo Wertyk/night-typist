@@ -1,0 +1,22 @@
+[
+  { "name": "double", "edits": ["int"], "verdicts": ["certified"] },
+  {
+    "name": "square",
+    "edits": ["float", "int"],
+    "verdicts": ["certified", "certified"],
+    "issues": ["Prefer the precise integer result"]
+  },
+  {
+    "name": "identity",
+    "edits": ["int"],
+    "verdicts": ["needs_human"],
+    "reason": "Runtime annotation reader"
+  },
+  {
+    "name": "absolute",
+    "edits": ["str", "bytes", "float"],
+    "verdicts": ["rejected", "rejected", "rejected"],
+    "reason": "Return type contradicts observations",
+    "unavailable": true
+  }
+]

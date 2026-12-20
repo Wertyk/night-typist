@@ -4,6 +4,52 @@ A night crew that adds type hints to legacy Python, one small pull request at a 
 
 Built with Tirion, run on Omega, gated by SonarQube Cloud. Work in progress for the Night Shift hackathon (December 17-23, 2026).
 
+## Run a recorded shift
+
+With Node 26 and `pnpm install --frozen-lockfile`:
+
+```bash
+node apps/night-shift/src/cli.ts start --local --config shifts/boltons.json --shift rehearsal
+node apps/night-shift/src/cli.ts report --shift rehearsal
+```
+
+This needs neither credentials nor a network. The Omega workflow runs against a private bare
+Git remote, scripted agents, and the edits and verdicts in `shifts/recorded.json`. Expect two
+merges and two hand-offs in seven attempts, including one availability pause. Inspect
+`runs/rehearsal/` for the public evidence and `.local/rehearsal/effects.json` for the counts.
+A config can supply another `recordings` path. Each shift copies its answers once.
+
+For example, set `NIGHT_TYPIST_CRASH_AT=merge:during` on a **new** local shift. The process
+kills itself after the merge but before its ledger receipt. Repeat the command with the same
+shift id to recover. Each `step:before`, `step:during` or `step:after` fires once per shift.
+`push:during` and `base:during` stop between a bare Git ref change and its file-service count.
+`open_pr:during`, `checkpoint:during` and `typist:during` target the PR opening, checkpoint
+replacement and a live orphan respectively. `pnpm check:all` exercises these in subprocesses.
+Omega warns that a workflow tool may run again on resume. This is intentional: the application
+checks its SQLite receipts and reconciles missing ones with Git and the forge before acting.
+
+## Run a live shift
+
+```bash
+node apps/night-shift/src/cli.ts start --config shifts/boltons.json --hours 7 --max-batches 1 --shift trial
+```
+
+Omitting `--local` **publishes and squash-merges real pull requests**. Use an isolated machine
+and a trusted fork: the verifier runs repository tests. Supply `GITHUB_TOKEN` with contents and
+pull-request access to the fork. Configure PR analysis on SonarQube Cloud, protect the base
+branch against concurrent updates, and have Git, uv, Tirion and Ollama available. The supervisor
+uses `config/typist.toml`. The default Witness project is `witness`; override `witnessProject` in
+the shift config to use another checkout. On the scaffold branch the adapter instead exports the
+pinned `build/02-witness` tree from local Git history into private state. A shallow clone without
+that commit needs a complete verifier project. The certify-only version gets a survey bridge
+using its AST helpers; certification always goes through the real CLI.
+
+A shift id defaults to the UTC start date. Reuse it with the same configuration to resume;
+use a new id for a fresh plan. `--hours` is measured from the first plan, `--max-batches` caps
+one invocation, and `tokenBudget` is optional in the config. SIGINT and SIGTERM drain the
+current step. On macOS `bin/shift.sh shifts/boltons.json` keeps the machine awake and restarts
+crashed processes with the original id. Do not remove private state while a shift is active.
+
 ## How this is built
 
 Tirion is the main tool and writes all the code. Claude Code writes the briefs in

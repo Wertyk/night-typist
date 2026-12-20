@@ -7,7 +7,7 @@ export { buildReport } from "./build-report.ts";
 export type { ClaimBatchDeps, ClaimBatchValue } from "./claim-batch.ts";
 export { claimBatch } from "./claim-batch.ts";
 export type { JudgeBatchDeps, JudgeBatchValue } from "./judge-batch.ts";
-export { judgeBatch } from "./judge-batch.ts";
+export { assessAnnotation, judgeBatch } from "./judge-batch.ts";
 export type { MergeBatchDeps, MergeBatchValue } from "./merge-batch.ts";
 export { mergeBatch } from "./merge-batch.ts";
 export type { LookupResult, OnceOnlyOptions, OnceOnlyResult } from "./once-only.ts";
