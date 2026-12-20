@@ -1,6 +1,57 @@
 # Night Typist
 
-A night crew that adds type hints to legacy Python, one small pull request at a time, and proves that nothing but the annotations changed.
+[![Quality gate](https://sonarcloud.io/api/project_badges/measure?project=Wertyk_night-typist&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=Wertyk_night-typist)
+
+A night crew of AI agents that adds type hints to legacy Python, one small pull request at a time, and proves that nothing but the annotations changed.
+
+Nobody reviews 900 type hints. A maintainer can review a proof: every pull request of the crew carries a certificate from the **Witness**, a deterministic program that shows the
+change is annotations only and still imports and passes the tests on every promised Python version, and SonarQube's quality gate on the same commit. Only then does the crew merge. In the
+morning the maintainer reads one page: what changed, what needs them, what went wrong and how far to trust the rest.
+
+## The first night
+
+20 December 2026, 17:59:27 to 00:59:17 Moscow time: **6 h 59 min 49 s alone, no restart, no human.** Six forks of real libraries.
+
+| | |
+|---|---|
+| Pull requests merged | **256**, each with a certificate and a green SonarQube gate on the same commit |
+| Handed to a person | 16: 7 because SonarQube flagged complexity that was there before, 7 lost to our own housekeeping (see below), 2 others |
+| Functions that got hints | 621; real values passed through 600 of them in the tests |
+| Versions refused by the Witness | 2, both sent back with the reason; one merged on the second try, the other was lost to housekeeping |
+| Hints that say `Any` | 637 of 1,561. That is the weak spot of night 1, see below |
+| Log | [`runs/night-1/`](runs/night-1): 2,978 events, `night-shift.log`, every certificate, the crew's own report |
+| Morning report | [`runs/night-1/morning/report.md`](runs/night-1/morning/report.md), rebuilt later with the current report code |
+
+Pull requests per fork: [sqlparse](https://github.com/Wertyk/sqlparse/pulls?q=is%3Apr+is%3Amerged), [toolz](https://github.com/Wertyk/toolz/pulls?q=is%3Apr+is%3Amerged),
+[cachetools](https://github.com/Wertyk/cachetools/pulls?q=is%3Apr+is%3Amerged), [jmespath.py](https://github.com/Wertyk/jmespath.py/pulls?q=is%3Apr+is%3Amerged),
+[python-sortedcontainers](https://github.com/Wertyk/python-sortedcontainers/pulls?q=is%3Apr+is%3Amerged), [boltons](https://github.com/Wertyk/boltons/pulls?q=is%3Apr+is%3Amerged).
+
+**A second opinion.** For four of the libraries people have published stubs (typeshed and `sortedcontainers-stubs`). The crew never saw them. Where both sides are definite:
+
+| Library | Places | Same | Crew wrote `Any` where people were definite |
+|---|---:|---:|---:|
+| boltons (first 36 pull requests) | 50 | 40 | 2 |
+| python-sortedcontainers | 60 | 43 | 0 |
+| jmespath.py | 117 | 43 | 13 |
+| cachetools | 9 | 9 | 14 |
+
+Most differences in jmespath.py are `Dict[str, Any]` where typeshed has a precise `TypedDict`. The model may have seen typeshed in training; the comparison says how often the crew
+agrees with careful people, not that it is right.
+
+## The crew
+
+| Role | Who | Does |
+|---|---|---|
+| Dispatcher | Omega agent, DeepSeek V4.1 Flash | Picks the next batch of up to three functions from facts: complexity, open SonarQube issues on those lines, tests, readers of annotations. Says in at most 50 words why and what to watch. It sees no code, so it may not prescribe types |
+| Typist | [Tirion](https://www.tirioncode.com), headless | Writes the hints in a fresh worktree: no network, no tokens, a hook that refuses every permission request. Checks its own work with `./.typist/check` until the Witness's preview certifies it |
+| Witness | Deterministic Python, [`witness/`](witness) | Compares base and head: only annotations changed, in one file; mypy has no new errors; the tests pass under a runtime recorder (typeguard) that checks hints against real values; the module imports alike on every promised Python |
+| Reviewer | Omega agent | Turns a refusal of the Witness or new SonarQube issues into one concrete instruction for the Typist, at most twice, or into a question for a person. It has no tool to approve |
+| Gate | SonarQube Cloud | Analyses the pull request in the fork. Merge needs a certificate and a passed gate **for the same commit**; status and commit are read from one answer |
+| Reporter | Omega agent | Writes the short handover note of the morning report. It may choose and phrase, never state: numbers, names and claims are checked against the facts in code |
+
+Each batch is one Omega workflow (`dispatch → claim → annotate → certify → publish → gate → merge → record`, with a review loop back to the Typist) with checkpoints and Omega's
+durable tool journal. A SQLite ledger records every outside action before it happens and asks GitHub what really happened before it repeats anything. Pull the plug at any moment and
+the next start finishes what was begun.
 
 ## Pull the plug yourself
 
@@ -35,6 +86,42 @@ The [recording](shifts/judge/recording.json) links the original PRs. This snapsh
 Dispatcher picks but not their wording; its briefs restate the selected functions.
 See [local shifts](docs/local-shift.md) for recording instructions and the fast scripted version.
 
+## What went wrong, and what we changed
+
+The crew and the way we built it got things wrong. Each of these is in [`docs/build-log`](docs/build-log), with the measurement.
+
+- **The Witness certified twelve changes it should not have.** An independent correctness review before the second night found them: a bare `x: int` that turns a name into a local
+  variable, a `TypeVar` bound that cannot be imported on Python 3.11, a future import that moves the docstring, and more. None of them occurred in the first night: a separate script
+  looked for each pattern in every merged commit, and the stricter Witness certifies 252 of the 256 again. The other 4, in python-sortedcontainers, it now hands to a person because it does
+  not yet know that the standard `reprlib.recursive_repr` decorator reads no annotations: too careful, not wrong. The Witness now imports the module for real on every promised version
+  ([09](docs/build-log/09-witness-holes.md)).
+- **Half the hints in toolz and cachetools said `Any`.** We measured why: the Dispatcher, which cannot see the code, suggested types such as `Dict[str, Any]`. With its notes the night
+  model wrote `Any` in 47% of the places in those libraries, without them 2.5%, with the new advice 0% ([11](docs/build-log/11-say-something.md)). The morning report now counts `Any`
+  through aliases; the old count missed `Any as _Any`.
+- **The Reporter wrote a false sentence** about a merged change ("may behave differently"); the state of a change now limits what the note may say about it ([07](docs/build-log/07-morning-report-review.md)).
+- **Recovery had six gaps** outside our crash matrix: a lost answer from GitHub, a gate status of another commit, a deadline reached after a crash. All are tests now ([10](docs/build-log/10-recovery-holes.md)).
+- **Seven finished changes were lost to housekeeping** in the first night: a temporary folder could not be removed while a process of the Typist still wrote into it, and the batch went to a person. Cleaning up can no longer fail a batch, and such a batch is tried once more ([10](docs/build-log/10-recovery-holes.md)).
+- **The token.** A script in the Typist's sandbox can read files and ask the login keychain, but cannot read the environment of the shift. The crew's token now lives in memory only.
+
+## What the certificate proves, and what it does not
+
+`certified` means the one-file change passed the Witness's structural and reader checks,
+introduced no detected mypy or test failures, and contradicted no hint on a tested call that
+returned or yielded. By default, on every Python from `--min-python` through 3.14 the two imports
+exposed matching interfaces (apart from hint metadata and new typing names), or raised the same
+error. `imported_versions` lists successful pairs only. The operator can explicitly waive imports
+for a version with `--static-only 3.7` (`"staticOnlyPython": ["3.7"]` in a shift); the static rules
+still apply and the certificate records the exception in `static_only_versions`.
+
+`witness survey` lists `available_versions` and their absolute `interpreters` paths. The room and
+crew use the same paths via repeatable `--interpreter 3.11=/absolute/path` arguments. Install missing
+interpreters with `uv python install`: a gap fails `doctor` and is a Witness error (exit 2), not a
+verdict about the hints.
+
+This is not a proof for untested inputs, external consumers or arbitrary reflection. Check
+`witnessed` for actual call coverage. Only run on trusted repositories: the import probes block
+Python networking, but neither the probes nor the test runner are a security sandbox.
+
 ## Run a live shift
 
 ```bash
@@ -67,29 +154,22 @@ restarts only crashes, with the original id. Do not remove private state while a
 Run `bin/shift.sh --detach shifts/boltons.json [shift-id]` and paste `GITHUB_TOKEN` at the hidden prompt. An environment token takes precedence; only without a terminal does the script fall back to `.env` with a warning.
 Delete `.env` after migrating: in our tests the sandboxed Typist could read the file and retrieve the token from the macOS login keychain, but could not read the shift process’s environment.
 
-## What the certificate proves, and what it does not
-
-`certified` means the one-file change passed the Witness's structural and reader checks,
-introduced no detected mypy or test failures, and contradicted no hint on a tested call that
-returned or yielded. By default, on every Python from `--min-python` through 3.14 the two imports
-exposed matching interfaces (apart from hint metadata and new typing names), or raised the same
-error. `imported_versions` lists successful pairs only. The operator can explicitly waive imports
-for a version with `--static-only 3.7` (`"staticOnlyPython": ["3.7"]` in a shift); the static rules
-still apply and the certificate records the exception in `static_only_versions`.
-
-`witness survey` lists `available_versions` and their absolute `interpreters` paths. The room and
-crew use the same paths via repeatable `--interpreter 3.11=/absolute/path` arguments. Install missing
-interpreters with `uv python install`: a gap fails `doctor` and is a Witness error (exit 2), not a
-verdict about the hints.
-
-This is not a proof for untested inputs, external consumers or arbitrary reflection. Check
-`witnessed` for actual call coverage. Only run on trusted repositories: the import probes block
-Python networking, but neither the probes nor the test runner are a security sandbox.
-
 ## How this is built
 
-Built with Tirion, run on Omega, gated by SonarQube Cloud. Work in progress for the Night Shift hackathon (December 17-23, 2026).
+- **Tirion is the main tool and wrote all the product code**, each part from a brief in [`docs/build-log`](docs/build-log). Every change went through a pull request and SonarQube's gate
+  ([#1–#12](https://github.com/Wertyk/night-typist/pulls?q=is%3Apr)); `main` is protected and nothing merges without the gate. SonarQube stopped #3, #4, #6, #8 and #9, and
+  Tirion fixed the causes. Since #10 Tirion checks every changed file with the SonarQube MCP server before a pull request; #10 and #11 passed the gate at the first try. The taint
+  analysis of `main` found an argument injection that pull requests had not shown; #12 fixes it.
+- **Omega** runs the crew at night: agents, workflows, checkpoints, the tool journal.
+- **SonarQube Cloud** gates this repository and each fork's pull requests at night.
 
-Tirion is the main tool and writes all the code. Claude Code writes the briefs in
-[`docs/build-log`](docs/build-log) and reviews and tests the result. The models run through Ollama
-(`deepseek-v4.1-flash:1214-cloud`).
+### AI tools used
+
+- **Tirion** (Sonar): writes the code. For building it used GPT-6.3 Astra (OpenAI) through a ChatGPT subscription; at night the Typist and the agents use DeepSeek V4.1 Flash
+  (`deepseek-v4.1-flash:1214-cloud`) through Ollama Cloud.
+- **Claude Code** (Anthropic, Claude Opus 5.5): planned the work, wrote the briefs and reviews in `docs/build-log`, ran the independent checks and experiments, wrote this README and
+  published the night's log.
+- **Codex CLI** (OpenAI, GPT-6.3 Astra): one independent correctness review of the Witness and of recovery.
+- **SonarQube MCP Server**: lets Tirion read SonarQube's rules and analyse code before a pull request.
+
+Apache-2.0. Night Shift hackathon by WeMakeDevs, Sonar and Future AGI, December 2026.
