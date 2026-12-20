@@ -1,13 +1,13 @@
-/** Actions outside the repository that must happen at most once per batch and base commit. */
+/** Actions outside the repository that must happen at most once per batch and commit. */
 export type EffectAction = "push" | "open_pr" | "merge";
 
 export type EffectKeyInput = {
   readonly batchId: string;
-  readonly baseSha: string;
+  readonly sha: string;
   readonly action: EffectAction;
 };
 
-export type EffectKeyErrorCode = "empty_batch_id" | "invalid_batch_id" | "invalid_base_sha";
+export type EffectKeyErrorCode = "empty_batch_id" | "invalid_batch_id" | "invalid_sha";
 
 export type EffectKeyError = {
   readonly code: EffectKeyErrorCode;
@@ -18,7 +18,7 @@ export type EffectKeyResult =
   | { readonly ok: true; readonly value: string }
   | { readonly ok: false; readonly error: EffectKeyError };
 
-const BASE_SHA_PATTERN = /^[0-9a-f]{40}$/;
+const SHA_PATTERN = /^[0-9a-f]{40}$/;
 const SHORT_SHA_LENGTH = 12;
 
 function fail(code: EffectKeyErrorCode, message: string): EffectKeyResult {
@@ -30,7 +30,7 @@ function fail(code: EffectKeyErrorCode, message: string): EffectKeyResult {
  * second time, open a second pull request, or merge twice.
  */
 export function effectKey(input: EffectKeyInput): EffectKeyResult {
-  const { batchId, baseSha, action } = input;
+  const { batchId, sha, action } = input;
 
   if (batchId.length === 0) {
     return fail("empty_batch_id", "batch id must not be empty");
@@ -40,9 +40,9 @@ export function effectKey(input: EffectKeyInput): EffectKeyResult {
     return fail("invalid_batch_id", 'batch id must not contain whitespace or "@"');
   }
 
-  if (!BASE_SHA_PATTERN.test(baseSha)) {
-    return fail("invalid_base_sha", "base sha must be 40 lowercase hexadecimal characters");
+  if (!SHA_PATTERN.test(sha)) {
+    return fail("invalid_sha", "sha must be 40 lowercase hexadecimal characters");
   }
 
-  return { ok: true, value: `nt/${batchId}@${baseSha.slice(0, SHORT_SHA_LENGTH)}/${action}` };
+  return { ok: true, value: `nt/${batchId}@${sha.slice(0, SHORT_SHA_LENGTH)}/${action}` };
 }

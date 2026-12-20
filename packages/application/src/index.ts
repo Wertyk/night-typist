@@ -1,7 +1,54 @@
-import type { EffectKeyResult } from "@night-typist/domain";
-
-/** Placeholder until the night shift use cases land; it only proves the layer compiles. */
-export type ApplicationPlaceholder = {
-  readonly layer: "application";
-  readonly describe: (result: EffectKeyResult) => string;
-};
+export type { AnnotateBatchDeps, AnnotateBatchValue } from "./annotate-batch.ts";
+export { annotateBatch } from "./annotate-batch.ts";
+export type { AwaitGateDeps, AwaitGateValue } from "./await-gate.ts";
+export { awaitGate } from "./await-gate.ts";
+export type { BuildReportDeps, ReportData, ReportLine } from "./build-report.ts";
+export { buildReport } from "./build-report.ts";
+export type { ClaimBatchDeps, ClaimBatchValue } from "./claim-batch.ts";
+export { claimBatch } from "./claim-batch.ts";
+export type { JudgeBatchDeps, JudgeBatchValue } from "./judge-batch.ts";
+export { judgeBatch } from "./judge-batch.ts";
+export type { MergeBatchDeps, MergeBatchValue } from "./merge-batch.ts";
+export { mergeBatch } from "./merge-batch.ts";
+export type { LookupResult, OnceOnlyOptions, OnceOnlyResult } from "./once-only.ts";
+export { onceOnly } from "./once-only.ts";
+export type { ParkBatchDeps, ParkBatchValue } from "./park-batch.ts";
+export { parkBatch } from "./park-batch.ts";
+export type { PlanShiftDeps, PlanShiftOptions, PlanShiftValue } from "./plan-shift.ts";
+export { planShift } from "./plan-shift.ts";
+export type {
+  Annotation,
+  AttemptRecord,
+  AttemptRef,
+  BaseMoved,
+  BatchStore,
+  Branch,
+  Clock,
+  CodeTypist,
+  CommitResult,
+  EffectLedger,
+  Forge,
+  GateCheck,
+  Hasher,
+  Journal,
+  JournalEvent,
+  LedgerEntry,
+  MergeResult,
+  Publication,
+  PullRequest,
+  QualityGate,
+  Shift,
+  StoredBatch,
+  Surveyor,
+  TypistResult,
+  WitnessBench,
+  Workbench,
+  Worktree,
+} from "./ports.ts";
+export type { PublishBatchDeps, PublishBatchValue } from "./publish-batch.ts";
+export { publishBatch } from "./publish-batch.ts";
+export { renderReport } from "./report-markdown.ts";
+export type { Failure, Result } from "./result.ts";
+export { failure, success } from "./result.ts";
+export type { WitnessBatchDeps, WitnessBatchValue } from "./witness-batch.ts";
+export { witnessBatch } from "./witness-batch.ts";
