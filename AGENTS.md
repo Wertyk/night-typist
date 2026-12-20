@@ -30,6 +30,11 @@ Run the Witness with
 `uv run --project witness witness certify --repo <dir> --base <sha> --head <sha> --file <path>`
 to decide whether a commit changed nothing but type annotations in one file.
 
+After the shift, run
+`uv run --project witness witness compare --repo <dir> --base <sha> --head <sha> --files 'boltons/*.py' --stubs <dir>`
+for a second opinion. Keep the [hash-pinned stubs](docs/build-log/08-second-opinion.md) outside
+the Witness environment.
+
 ## Code rules
 
 - There is no build step. Node runs `.ts` files directly: `exports` point at `./src/index.ts`,
