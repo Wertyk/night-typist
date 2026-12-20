@@ -160,6 +160,14 @@ it("charges only uncached input and output from Tirion's recorded turn, never th
     usage: { input: 150464, cached: 0, output: 7522 },
   });
 });
+it("keeps the complete omission reason for the ledger, not the rest of the model reply", () => {
+  const reason = `${"The caller expects an index. ".repeat(12)}Changing that would change the code.`;
+  const reply = {
+    outcome: { status: "completed" },
+    final_text: `OMITTED C.f: ${reason}\nNot evidence`,
+  };
+  expect(parseResult(0, JSON.stringify(reply), "")).toMatchObject({ omissions: { "C.f": reason } });
+});
 it("handles status, limits, usage and malformed replies without exposing model text", () => {
   expect(
     parseResult(1, '{"error":"usage_limit","retry_after_ms":4200,"cost":{"total_tokens":3}}', ""),

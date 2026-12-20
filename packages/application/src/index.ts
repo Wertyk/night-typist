@@ -6,16 +6,25 @@ export type { BuildReportDeps, ReportData, ReportLine } from "./build-report.ts"
 export { batchTokens, buildReport, reportSnapshot } from "./build-report.ts";
 export type { ClaimBatchDeps, ClaimBatchValue } from "./claim-batch.ts";
 export { claimBatch } from "./claim-batch.ts";
+export {
+  type Handover,
+  plainHandover,
+  reporterOffer,
+  sampleNotes,
+  validateNote,
+} from "./handover.ts";
 export type { JudgeBatchDeps, JudgeBatchValue } from "./judge-batch.ts";
 export { assessAnnotation, judgeBatch } from "./judge-batch.ts";
 export type { MergeBatchDeps, MergeBatchValue } from "./merge-batch.ts";
 export { mergeBatch } from "./merge-batch.ts";
+export { type LibrarySource, type MorningFacts, morningFacts } from "./morning-facts.ts";
+export { renderMorning } from "./morning-page.ts";
 export type { LookupResult, OnceOnlyOptions, OnceOnlyResult } from "./once-only.ts";
 export { onceOnly } from "./once-only.ts";
 export type { ParkBatchDeps, ParkBatchValue } from "./park-batch.ts";
 export { parkBatch } from "./park-batch.ts";
 export type { PlanShiftDeps, PlanShiftOptions, PlanShiftValue } from "./plan-shift.ts";
-export { planShift, refreshPlan } from "./plan-shift.ts";
+export { openingCounts, planShift, refreshPlan } from "./plan-shift.ts";
 export type {
   Annotation,
   AttemptRecord,
