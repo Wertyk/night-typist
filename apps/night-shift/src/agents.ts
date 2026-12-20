@@ -28,6 +28,17 @@ function valid(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
 }
 
+// Keep only simple added signatures as evidence, never the diff or function bodies.
+function addedSignatures(diff: string) {
+  const signatures = [];
+  for (const line of diff.split("\n")) {
+    const code = line.slice(1).trim();
+    if (!line.startsWith("+") || !code.startsWith("def ") || !code.endsWith(":")) continue;
+    if (code.includes("=") || !code.includes(" -> ")) continue;
+    signatures.push(code.slice(4, -1));
+  }
+  return signatures.join("; ");
+}
 // The tool call, not the following assistant text or checkpoint, seals the answer.
 export function answers(c: Crew, a: Active) {
   function answered(step: string) {
@@ -37,7 +48,11 @@ export function answers(c: Crew, a: Active) {
     c.inject(`${step}:during`);
     c.store.put("active", a);
     const batch = await c.store.load(a.batchId);
-    if (batch) await c.journal.append(event(batch, step.replace("_fallback", ""), outcome));
+    if (batch) {
+      const evidence =
+        step.startsWith("review") && a.review ? { signatures: addedSignatures(a.review.diff) } : {};
+      await c.journal.append(event(batch, step.replace("_fallback", ""), outcome, evidence));
+    }
     return { accepted: true };
   }
   function pick(batchId: unknown, brief: unknown, fallback = false) {

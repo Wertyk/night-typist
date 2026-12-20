@@ -1,9 +1,10 @@
-import { existsSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { acquireLock, Misconfiguration, readJournal, readShift } from "@night-typist/adapters";
+import { acquireLock, Misconfiguration, readShift } from "@night-typist/adapters";
 import { doctor } from "./doctor.ts";
-import { report, start } from "./night.ts";
+import { snapshot, writeMorning } from "./morning.ts";
+import { start } from "./night.ts";
+import { recoverOpenings } from "./opening-survey.ts";
 
 function number(value: string | undefined, defaultValue: number) {
   if (value === undefined) return defaultValue;
@@ -38,11 +39,16 @@ export async function main(
   const output = resolve(root, "runs", id),
     state = resolve(root, ".local", id);
   if (command === "report") {
-    if (!existsSync(join(output, "events.jsonl"))) throw new Error("Unknown shift");
-    const { events } = readJournal(output);
-    const summary = events.findLast((e) => e.step === "summary")?.evidence.report;
-    if (!summary) throw new Error("Shift has no completed report");
-    report(output, JSON.parse(summary));
+    const report = snapshot(output, state, id);
+    if (values.config)
+      await recoverOpenings(
+        output,
+        state,
+        id,
+        report.facts,
+        readShift(resolve(root, values.config)),
+      );
+    writeMorning(output, report);
     return 0;
   }
   if (command !== "start" || !values.config)

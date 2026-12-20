@@ -1,0 +1,154 @@
+import { decisionNames, type MorningFacts } from "./morning-facts.ts";
+import { certificate, format, type Ink } from "./morning-format.ts";
+import { highlights } from "./morning-highlights.ts";
+import type { Row } from "./morning-rows.ts";
+import { duration, localTime } from "./morning-time.ts";
+
+function proof(row: Row, ink: Ink) {
+  const links = [];
+  if (row.head) links.push(ink.link(row.head.slice(0, 8), certificate(row.certificate)));
+  if (row.gate) links.push(ink.link(`SonarQube: ${row.gate}`, ink.analysis(row)));
+  return links.join(" · ");
+}
+function details(row: Row, ink: Ink) {
+  const notes = row.findings.some((f) => f.message === row.reason) ? [] : [ink.text(row.reason)];
+  const names = row.merged ? row.names : row.targets;
+  if (names?.length) notes.push(`Hints: ${ink.text(names.join(", "))}`);
+  if (row.tries > 1) notes.push(`${row.tries} tries`);
+  if (row.omitted.length) notes.push(`Left out: ${ink.text(row.omitted.join("; "))}`);
+  if (row.unknown) notes.push(`No call data for ${row.unknown}`);
+  for (const f of row.findings) {
+    const url = f.check === "SonarQube" ? ink.analysis(row) : certificate(f.head);
+    notes.push(`${ink.link(f.check, url)}: ${ink.text(f.message)} ${ink.text(f.outcome)}`);
+  }
+  return notes.filter(Boolean).join(" · ");
+}
+function status(row: Row) {
+  if (row.merged) return "Merged";
+  if (row.pr?.state === "closed") return "Closed";
+  return row.cause ? "Needs review" : "In progress";
+}
+function requests(rows: Row[], ink: Ink) {
+  const pulls = rows.filter((row) => row.pr);
+  if (!pulls.length) return "No pull requests recorded.";
+  return ink.table(
+    [
+      "Library",
+      "Pull request",
+      "Status",
+      "File",
+      "Hinted",
+      "Seen",
+      "Any",
+      "Not seen",
+      "Proof",
+      "Notes",
+    ],
+    pulls.map((row) => [
+      ink.text(row.library),
+      ink.pull(row),
+      status(row),
+      ink.text(row.file),
+      String(row.typed),
+      String(row.seen),
+      String(row.any ?? "—"),
+      ink.text(row.unseen.join(", ")) || "—",
+      proof(row, ink),
+      details(row, ink),
+    ]),
+  );
+}
+function diagnostics(facts: MorningFacts, ink: Ink) {
+  const { libraries, time, totals } = facts;
+  const clock = localTime(time.zone);
+  const lines = [
+    "## Shift record",
+    "",
+    `- Merged: ${totals.merged}`,
+    `- Parked (need a decision): ${libraries.reduce((n, l) => n + l.stats.parked, 0)}`,
+    `- Functions typed: ${totals.typed}`,
+    `- Attempts: ${libraries.reduce((n, l) => n + l.stats.attempts, 0)}`,
+    `- Tokens used: ${libraries.reduce((n, l) => n + l.stats.tokensUsed, 0)}`,
+    `- Shift ended: ${ink.text(time.end ?? "still running")}`,
+  ];
+  for (const fact of highlights(facts))
+    lines.push(`- ${ink.prose(fact.text)} ${ink.link("Source", fact.source)}`);
+  for (const item of facts.recoveries) lines.push(`- ${ink.text(item)}`);
+  for (const error of facts.errors) lines.push(`- ${ink.text(error)}`);
+  for (const { from, to } of time.gaps)
+    lines.push(
+      `- No events ${clock(from)} to ${clock(to)} ${ink.text(time.zone)} (${duration(to - from)})`,
+    );
+  for (const lib of libraries) {
+    const { usage, tokensUsed } = lib.stats;
+    lines.push("", `## ${ink.text(lib.name)}`, "");
+    if (lib.error) lines.push(`- misconfigured: ${ink.text(lib.error)}`);
+    else if (!lib.started) lines.push("Not started");
+    lines.push(
+      `- Hinted: ${lib.before ?? "unknown"} before, ${lib.typed} added, ${lib.already} already done on the base, ${lib.after ?? "unknown"} after; ${lib.left ?? "unknown"} left.`,
+      `- Merged: ${lib.merged} · Waiting: ${lib.waiting}`,
+      `- Tokens used: ${tokensUsed}`,
+    );
+    if (lib.reconstructed) {
+      const { baseSha, origin } = lib.reconstructed;
+      lines.push(
+        `- Opening survey ${ink.link("computed later", `survey-${lib.name}.json`)} by the Witness at ${ink.text(baseSha.slice(0, 8))} (${ink.text(origin)}).`,
+      );
+    }
+    if (usage)
+      lines.push(
+        `- Input tokens: ${usage.input}`,
+        `- Cached input tokens: ${usage.cached}`,
+        `- Output tokens: ${usage.output}`,
+      );
+  }
+  return lines.join("\n");
+}
+function times({ time }: MorningFacts, ink: Ink) {
+  const clock = localTime(time.zone);
+  const entries = [
+    ...(time.marks ?? []).map((m) => ({
+      at: m.at,
+      text: `${ink.text(m.library)} #${m.number} ${m.merged ? "merged" : "waiting for review"}`,
+    })),
+    ...(time.breaks ?? []).map((b) => ({ at: b.from, text: `Outage until ${clock(b.to)}` })),
+    ...time.crashes.map((at) => ({ at, text: "Crash" })),
+    ...(time.restarts ?? []).map((at) => ({ at, text: "Restart" })),
+  ];
+  return (
+    entries
+      .sort((a, b) => a.at - b.at)
+      .map((e) => `- ${clock(e.at)} ${e.text}`)
+      .join("\n") || "No timed outcomes recorded."
+  );
+}
+export function renderLedger(facts: MorningFacts) {
+  const ink = format(facts, false);
+  const rows = facts.libraries.flatMap((l) => l.rows);
+  const other = rows
+    .filter((row) => !row.pr)
+    .map(
+      (row) =>
+        `- ${ink.text(row.library)} · ${ink.text(row.file)} — ${status(row)}. ${details(row, ink)}`,
+    );
+  return `${[
+    "# Night shift ledger",
+    "[Morning report](report.md) · [Raw events](events.jsonl)",
+    "Hinted and seen count new hints in merged pull requests. Any counts the last merged version of each file, not each revision. A dash means not counted.",
+    requests(rows, ink),
+    "## Decisions",
+    facts.groups
+      .map((g) => {
+        const entries = g.items.map((item) =>
+          [ink.pull(item), ...decisionNames(item).map(ink.code)].join(" "),
+        );
+        return `- ${g.advice} ${entries.join(", ")}`;
+      })
+      .join("\n") || "None.",
+    "## Without a pull request",
+    other.join("\n") || "None.",
+    diagnostics(facts, ink),
+    "## Night at a glance",
+    times(facts, ink),
+  ].join("\n\n")}\n`;
+}

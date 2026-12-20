@@ -75,20 +75,27 @@ function fixture(extra: Record<string, unknown> = {}) {
 it("resumes after a batch cap, repairs a torn log, then rebuilds solely from public evidence", async () => {
   const f = fixture();
   expect(await f.run(["--max-batches", "1"])).toBe(0);
-  expect(f.read("report.md")).toContain("max_batches");
+  expect(f.read("ledger.md")).toContain("max_batches");
   appendFileSync(join(f.out, "events.jsonl"), '{"torn":');
   expect(await f.run()).toBe(0);
-  const report = f.read("report.md");
+  const report = f.read("ledger.md");
   expect(report).toContain("Attempts: 7");
+  expect(report).toContain("square(x: int) -&gt; float");
+  expect(f.read("report.html")).toContain("square(x: int) -&gt; float");
   expect(report).toContain("Attempt limit");
   expect(f.read("events.jsonl")).toContain("torn_tail");
   expect(readdirSync(join(f.out, "certificates"))).toHaveLength(7);
-  rmSync(f.state, { recursive: true });
-  rmSync(join(f.out, "report.md"));
+  const pages = ["report.md", "report.html", "ledger.md"];
+  const original = pages.map(f.read);
+  expect(original[0]).toContain("2 merged pull requests");
+  expect(original[1]).toContain("Reporter");
+  rmSync(join(f.state, ".."), { recursive: true });
+  for (const name of pages) rmSync(join(f.out, name));
   appendFileSync(join(f.out, "events.jsonl"), '{"in_progress":');
   const evidence = f.read("events.jsonl");
   expect(await main(["report", "--shift", "test"], f.root)).toBe(0);
-  expect(f.read("report.md")).toBe(report);
+  expect(f.read("ledger.md")).toBe(report);
+  expect(pages.map(f.read)).toEqual(original);
   expect(f.read("events.jsonl")).toBe(evidence);
 }, 30000);
 it("shares a budget and one report across targets, skipping an invalid one and resuming in order", async () => {
@@ -114,9 +121,14 @@ it("shares a budget and one report across targets, skipping an invalid one and r
     }),
   );
   expect(await f.run(["--max-batches", "1"])).toBe(0);
-  expect(f.read("report.md")).toContain("max_batches");
+  expect(f.read("ledger.md")).toContain("max_batches");
   expect(await f.run()).toBe(0);
-  const report = f.read("report.md");
+  const report = f.read("ledger.md");
+  for (const page of ["report.md", "report.html"]) {
+    expect(f.read(page)).toContain("2 merged pull requests");
+    expect(f.read(page)).toContain("broken");
+    expect(f.read(page)).not.toMatch(/tokens|batches/i);
+  }
   for (const term of [
     "boltons",
     "broken",
@@ -150,7 +162,7 @@ it("shares a budget and one report across targets, skipping an invalid one and r
   expect(records[0].batch).toBe(records[1].batch);
   expect(existsSync(join(f.state, "../second/state.sqlite"))).toBe(true);
   expect(await main(["report", "--shift", "test"], f.root)).toBe(0);
-  expect(f.read("report.md")).toBe(report);
+  expect(f.read("ledger.md")).toBe(report);
 }, 30000);
 function blindTargets(blind: number) {
   const f = fixture();
@@ -174,8 +186,8 @@ function blindTargets(blind: number) {
 it("does not spend the batch cap on a blind wait or exceed it on the return visit", async () => {
   const f = blindTargets(2);
   expect(await f.run(["--max-batches", "1"])).toBe(0);
-  expect(f.read("report.md")).toContain("Shift ended: max_batches");
-  expect(f.read("report.md")).toContain("Merged: 1");
+  expect(f.read("ledger.md")).toContain("Shift ended: max_batches");
+  expect(f.read("ledger.md")).toContain("Merged: 1");
   const effects = readJson<Record<string, string[]>>(join(f.state, "effects.json"));
   expect(effects.polls).toHaveLength(2);
   expect(effects.merges).toHaveLength(0);
@@ -201,7 +213,7 @@ it.each([2, 3])(
     expect(events.filter((e) => e.step === "record").map((e) => e.evidence.target)).toEqual(
       blind === 2 ? ["other", "boltons"] : ["other"],
     );
-    const report = f.read("report.md");
+    const report = f.read("ledger.md");
     expect(report).toContain(`Attempts: ${blind === 2 ? 2 : 1}`);
     expect(report).toContain("Tokens used: 20");
     expect(report).toContain("Parked (need a decision): 0");
@@ -224,7 +236,7 @@ it.each([2, 3])(
     expect(effects.polls).toHaveLength(3);
     if (blind === 3) {
       expect(await f.run()).toBe(0);
-      expect(f.read("report.md")).toContain("Merged: 2");
+      expect(f.read("ledger.md")).toContain("Merged: 2");
       expect(readJson(join(f.state, "effects.json"))).toMatchObject({
         opens: effects.opens,
         runs: effects.runs,
@@ -241,7 +253,7 @@ it("ends as misconfigured after a single final visit if the only target is blind
   writeJson(recordings, [{ name: "double", edits: ["int"], verdicts: ["certified"], blind: 20 }]);
   writeJson(config, { ...readJson<object>(config), recordings });
   expect(await f.run()).toBe(2);
-  expect(f.read("report.md")).toContain("Shift ended: misconfigured");
+  expect(f.read("ledger.md")).toContain("Shift ended: misconfigured");
   const effects = readJson<Record<string, string[]>>(join(f.state, "effects.json"));
   expect(effects.polls).toHaveLength(3);
   expect(effects.reopens).toHaveLength(1);
@@ -291,7 +303,7 @@ it("requires a plan, reports all misconfigured targets without creating unsafe d
     }),
   );
   expect(await f.run()).toBe(2);
-  expect(f.read("report.md")).toContain("misconfigured");
+  expect(f.read("ledger.md")).toContain("misconfigured");
   writeFileSync(path, JSON.stringify(base));
   await expect(f.run()).rejects.toThrow("configuration changed");
 });
@@ -335,13 +347,13 @@ it("checks arguments, credential and time boundaries before doing any live work"
     vi.unstubAllEnvs();
   }
   expect(await f.run(["--hours", "0.000000001"])).toBe(0);
-  expect(f.read("report.md")).toContain("shift_end");
+  expect(f.read("ledger.md")).toContain("shift_end");
 });
 it("respects a token budget between batches", async () => {
   const f = fixture({ tokenBudget: 1 });
   expect(await f.run()).toBe(0);
-  expect(f.read("report.md")).toContain("token_budget");
-  expect(f.read("report.md")).toContain("Merged: 1");
+  expect(f.read("ledger.md")).toContain("token_budget");
+  expect(f.read("ledger.md")).toContain("Merged: 1");
 }, 15000);
 it("drains a running step, resumes its checkpoint and ends after five unexpected errors", async () => {
   const f = fixture();
@@ -354,13 +366,13 @@ it("drains a running step, resumes its checkpoint and ends after five unexpected
   } finally {
     clearInterval(timer);
   }
-  expect(f.read("report.md")).toContain("interrupted");
+  expect(f.read("ledger.md")).toContain("interrupted");
   const gate = join(f.state, "answers.json");
   const answers = JSON.parse(readFileSync(gate, "utf8"));
   for (const answer of answers) answer.error = "recording missing";
   writeFileSync(gate, JSON.stringify(answers));
   expect(await f.run()).toBe(0);
-  expect(f.read("report.md")).not.toContain("unexpected_errors");
+  expect(f.read("ledger.md")).not.toContain("unexpected_errors");
   const five = fixture({ recordings: join(f.root, "five.json") });
   writeFileSync(
     join(f.root, "five.json"),
@@ -371,7 +383,7 @@ it("drains a running step, resumes its checkpoint and ends after five unexpected
     ]),
   );
   expect(await five.run()).toBe(1);
-  expect(five.read("report.md")).toContain("unexpected_errors");
-  expect(five.read("report.md")).toContain("Parked (need a decision): 5");
-  expect(five.read("report.md")).toContain("recording missing");
+  expect(five.read("ledger.md")).toContain("unexpected_errors");
+  expect(five.read("ledger.md")).toContain("Parked (need a decision): 5");
+  expect(five.read("ledger.md")).toContain("recording missing");
 }, 30000);
