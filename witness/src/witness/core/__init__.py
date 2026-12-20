@@ -7,6 +7,7 @@ from witness.core.annotations import (
     any_count,
     ast_sha256,
     bare_annotations,
+    enclosing_function,
     function_summaries,
     strip_annotations,
 )
@@ -43,6 +44,7 @@ __all__ = [
     "comment_list",
     "compare",
     "dynamic_exec_findings",
+    "enclosing_function",
     "function_summaries",
     "parse_source",
     "runtime_class_findings",

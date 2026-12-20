@@ -5,11 +5,11 @@ from __future__ import annotations
 import ast
 import copy
 import hashlib
+from collections import Counter
+from collections.abc import Iterator
 from dataclasses import dataclass
 
-
-def _arg_name(arg: ast.arg) -> str:
-    return arg.arg
+type Function = ast.FunctionDef | ast.AsyncFunctionDef
 
 
 class _AnnotationStripper(ast.NodeTransformer):
@@ -22,26 +22,17 @@ class _AnnotationStripper(ast.NodeTransformer):
     """
 
     def _strip_args(self, args: ast.arguments) -> None:
-        for arg in (
-            *args.posonlyargs,
-            *args.args,
-            *args.kwonlyargs,
-            *((args.vararg,) if args.vararg is not None else ()),
-            *((args.kwarg,) if args.kwarg is not None else ()),
-        ):
+        for arg in _all_parameters(args):
             arg.annotation = None
 
-    def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.AST:
+    def visit_FunctionDef(self, node: Function) -> ast.AST:
         self.generic_visit(node)
         self._strip_args(node.args)
         node.returns = None
         return node
 
     def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> ast.AST:
-        self.generic_visit(node)
-        self._strip_args(node.args)
-        node.returns = None
-        return node
+        return self.visit_FunctionDef(node)
 
     def visit_Lambda(self, node: ast.Lambda) -> ast.AST:
         self.generic_visit(node)
@@ -109,33 +100,56 @@ def _all_parameters(args: ast.arguments) -> list[ast.arg]:
     return params
 
 
+def functions(tree: ast.Module, *, nested: bool = True) -> list[tuple[str, Function]]:
+    """Keep Python qualnames even inside control-flow blocks."""
+
+    def walk(node: ast.AST, prefix: str) -> Iterator[tuple[str, Function]]:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            yield prefix + node.name, node
+            if not nested:
+                return
+            prefix += f"{node.name}.<locals>."
+        elif isinstance(node, ast.ClassDef):
+            prefix += f"{node.name}."
+        for child in ast.iter_child_nodes(node):
+            yield from walk(child, prefix)
+
+    return sorted(walk(tree, ""), key=lambda pair: pair[1].lineno)
+
+
+def fully_annotated(node: Function) -> bool:
+    required = (a for a in _all_parameters(node.args) if a.arg not in ("self", "cls"))
+    return node.returns is not None and all(a.annotation is not None for a in required)
+
+
+def complexity(fn: Function) -> int:
+    """Count paths through this body, not branches in nested definitions."""
+
+    def branches(node: ast.AST) -> int:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+            return 0
+        branch = isinstance(
+            node,
+            (
+                ast.If,
+                ast.IfExp,
+                ast.For,
+                ast.AsyncFor,
+                ast.While,
+                ast.ExceptHandler,
+                ast.match_case,
+                ast.comprehension,
+            ),
+        )
+        return int(branch) + sum(branches(child) for child in ast.iter_child_nodes(node))
+
+    return 1 + sum(branches(stmt) for stmt in fn.body)
+
+
 def function_summaries(tree: ast.Module) -> list[FunctionSummary]:
     """Walk every function (including nested ones and methods) in source order."""
 
-    summaries: list[FunctionSummary] = []
-
-    def walk_body(body: list[ast.stmt], prefix: str) -> None:
-        for node in body:
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                qualname = f"{prefix}{node.name}" if prefix else node.name
-                required = [a for a in _all_parameters(node.args) if a.arg not in ("self", "cls")]
-                param_annotated = all(a.annotation is not None for a in required)
-                annotated = param_annotated and node.returns is not None
-                summaries.append(
-                    FunctionSummary(
-                        qualname=qualname,
-                        line=node.lineno,
-                        annotated=annotated,
-                    )
-                )
-                walk_body(node.body, f"{qualname}.<locals>.")
-            elif isinstance(node, ast.ClassDef):
-                class_prefix = f"{prefix}{node.name}." if prefix else f"{node.name}."
-                walk_body(node.body, class_prefix)
-
-    walk_body(tree.body, "")
-    summaries.sort(key=lambda s: s.line)
-    return summaries
+    return [FunctionSummary(name, fn.lineno, fully_annotated(fn)) for name, fn in functions(tree)]
 
 
 def _annotation_is_any(node: ast.expr | None) -> bool:
@@ -158,3 +172,57 @@ def any_count(tree: ast.Module) -> int:
         elif isinstance(node, ast.AnnAssign) and _annotation_is_any(node.annotation):
             count += 1
     return count
+
+
+def _hint_slots(tree: ast.Module) -> dict[tuple[str, int], ast.expr]:
+    """Match hint sites across added imports, shifted lines and repeated names.
+
+    Count unannotated sites too: moving a hint from one assignment to another
+    adds a new hint even if both targets and both hints have the same spelling.
+    """
+
+    counts: Counter[str] = Counter()
+    slots: dict[tuple[str, int], ast.expr] = {}
+    for node in ast.walk(tree):
+        match node:
+            case ast.arg(arg=name, annotation=hint):
+                label = f"parameter {name}"
+            case (
+                ast.FunctionDef(name=name, returns=hint)
+                | ast.AsyncFunctionDef(name=name, returns=hint)
+            ):
+                label = f"return of {name}"
+            case ast.AnnAssign(target=target, annotation=hint, value=value):
+                label = ("declaration " if value is None else "assignment to ") + ast.unparse(
+                    target
+                )
+            case ast.Assign(targets=[target]):
+                label, hint = f"assignment to {ast.unparse(target)}", None
+            case _:
+                continue
+        counts[label] += 1
+        if hint is not None:
+            slots[label, counts[label]] = hint
+    return slots
+
+
+def first_changed_hint(base: ast.Module, head: ast.Module) -> tuple[str, ast.expr] | None:
+    """Return the earliest added or modified annotation, ignoring removals."""
+
+    before = _hint_slots(base)
+    changed = (
+        (key[0], hint)
+        for key, hint in _hint_slots(head).items()
+        if key not in before or not ast.compare(before[key], hint)
+    )
+    return min(changed, key=lambda pair: (pair[1].lineno, pair[1].col_offset), default=None)
+
+
+def enclosing_function(tree: ast.Module, line: int) -> str | None:
+    """Return the qualname of the innermost function containing ``line``."""
+
+    for name, fn in reversed(functions(tree)):
+        start = fn.decorator_list[0].lineno if fn.decorator_list else fn.lineno
+        if start <= line <= (fn.end_lineno or fn.lineno):
+            return name
+    return None

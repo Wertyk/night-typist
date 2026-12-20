@@ -25,7 +25,7 @@ def _qualname_of(node: ast.stmt) -> str | None:
     return None
 
 
-def _identity(stmt: ast.stmt) -> tuple[object, ...]:
+def _identity(stmt: ast.stmt) -> tuple[str, object]:
     """A coarse key for matching statements that refer to the same entity.
 
     Two statements with the same identity but different dumps are a replacement
@@ -36,7 +36,8 @@ def _identity(stmt: ast.stmt) -> tuple[object, ...]:
     if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
         return (type(stmt).__name__, stmt.name)
     if isinstance(stmt, ast.ImportFrom):
-        return ("ImportFrom", stmt.module, tuple(sorted(a.name for a in stmt.names)))
+        names = tuple(sorted(a.name for a in stmt.names))
+        return ("ImportFrom", (stmt.module, names))
     if isinstance(stmt, ast.Import):
         return ("Import", tuple(sorted(a.name for a in stmt.names)))
     if (
@@ -61,6 +62,67 @@ def _first_function_and_line(body: list[ast.stmt]) -> tuple[str | None, int | No
     return None, None
 
 
+def _decompose(
+    matcher: difflib.SequenceMatcher[tuple[str, object]], base: ast.Module, head: ast.Module
+) -> tuple[
+    list[ast.stmt],
+    list[ast.stmt],
+    list[tuple[tuple[ast.stmt, ...], tuple[ast.stmt, ...]]],
+]:
+    """Split the two module bodies into additions, removals and replacements."""
+
+    additions: list[ast.stmt] = []
+    removals: list[ast.stmt] = []
+    replacements: list[tuple[tuple[ast.stmt, ...], tuple[ast.stmt, ...]]] = []
+
+    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+        if tag == "equal":
+            _record_in_place_changes(base, head, i1, j1, i2 - i1, replacements)
+        elif tag == "delete":
+            removals.extend(base.body[i1:i2])
+        elif tag == "insert":
+            additions.extend(head.body[j1:j2])
+        else:
+            # Different identities: the base statements are removals, the head
+            # statements are additions.
+            removals.extend(base.body[i1:i2])
+            additions.extend(head.body[j1:j2])
+
+    return additions, removals, replacements
+
+
+def _record_in_place_changes(
+    base: ast.Module,
+    head: ast.Module,
+    i1: int,
+    j1: int,
+    count: int,
+    replacements: list[tuple[tuple[ast.stmt, ...], tuple[ast.stmt, ...]]],
+) -> None:
+    """Detect statements that kept their identity but changed content in place."""
+
+    for k in range(count):
+        base_stmt = base.body[i1 + k]
+        head_stmt = head.body[j1 + k]
+        if ast.dump(base_stmt) != ast.dump(head_stmt):
+            replacements.append(((base_stmt,), (head_stmt,)))
+
+
+def _first_change(
+    additions: list[ast.stmt],
+    removals: list[ast.stmt],
+    replacements: list[tuple[tuple[ast.stmt, ...], tuple[ast.stmt, ...]]],
+) -> tuple[str | None, int | None]:
+    """Return the first differing function and line, in a stable priority order."""
+
+    if removals:
+        return _first_function_and_line(list(removals))
+    if replacements:
+        removed, _ = replacements[0]
+        return _first_function_and_line(list(removed))
+    return _first_function_and_line(additions)
+
+
 def compare(base: ast.Module, head: ast.Module) -> CompareResult:
     """Compare two already-stripped trees at module level.
 
@@ -74,41 +136,11 @@ def compare(base: ast.Module, head: ast.Module) -> CompareResult:
     head_ids = [_identity(stmt) for stmt in head.body]
     matcher = difflib.SequenceMatcher(None, base_ids, head_ids, autojunk=False)
 
-    additions: list[ast.stmt] = []
-    removals: list[ast.stmt] = []
-    replacements: list[tuple[tuple[ast.stmt, ...], tuple[ast.stmt, ...]]] = []
-
-    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
-        if tag == "equal":
-            # Same identity; still detect content that changed in place.
-            for k in range(i2 - i1):
-                base_stmt = base.body[i1 + k]
-                head_stmt = head.body[j1 + k]
-                if ast.dump(base_stmt) != ast.dump(head_stmt):
-                    replacements.append(((base_stmt,), (head_stmt,)))
-        elif tag == "delete":
-            removals.extend(base.body[i1:i2])
-        elif tag == "insert":
-            additions.extend(head.body[j1:j2])
-        elif tag == "replace":
-            # Different identities: the base statements are removals, the head
-            # statements are additions.
-            removals.extend(base.body[i1:i2])
-            additions.extend(head.body[j1:j2])
-
+    additions, removals, replacements = _decompose(matcher, base, head)
     if not additions and not removals and not replacements:
         return CompareResult(same=True)
 
-    first_line: int | None = None
-    first_function: str | None = None
-    if removals:
-        first_function, first_line = _first_function_and_line(list(removals))
-    elif replacements:
-        removed, _ = replacements[0]
-        first_function, first_line = _first_function_and_line(list(removed))
-    else:
-        first_function, first_line = _first_function_and_line(additions)
-
+    first_function, first_line = _first_change(additions, removals, replacements)
     return CompareResult(
         same=False,
         additions=tuple(additions),

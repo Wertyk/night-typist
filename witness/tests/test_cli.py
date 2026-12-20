@@ -7,7 +7,7 @@ from typing import Any
 
 from conftest import git, make_repo, run_certify
 
-_INIT = ""
+_FUTURE = "from __future__ import annotations\n"
 
 
 def _certified(
@@ -50,7 +50,7 @@ def _rejected(
 
 def test_certifies_a_pure_annotation_change(tmp_path: Path) -> None:
     base = "def add(a, b):\n    return a + b\n"
-    head = "def add(a: int, b: int) -> int:\n    return a + b\n"
+    head = _FUTURE + "def add(a: int, b: int) -> int:\n    return a + b\n"
     repo, base_sha, head_sha = make_repo(tmp_path, base=base, head=head)
     cert = _certified(repo, base_sha, head_sha)
     assert cert["functions"][0]["qualname"] == "add"
@@ -76,7 +76,8 @@ def test_rejects_a_new_file(tmp_path: Path) -> None:
     )
     code, cert, _err = run_certify(repo, base_sha, head_sha, "pkg/mod.py")
     assert code == 1
-    assert cert is not None and cert["verdict"] == "rejected"
+    assert cert is not None
+    assert cert["verdict"] == "rejected"
 
 
 def test_rejects_a_mode_change(tmp_path: Path) -> None:
@@ -154,7 +155,7 @@ def test_rejects_annotation_that_shadows_a_builtin(tmp_path: Path) -> None:
 
 def test_certifies_typevar_addition(tmp_path: Path) -> None:
     base = "def f(x):\n    return x\n"
-    head = (
+    head = _FUTURE + (
         'from typing import TypeVar\n\n_T = TypeVar("_T")\n\n\ndef f(x: _T) -> _T:\n    return x\n'
     )
     repo, base_sha, head_sha = make_repo(tmp_path, base=base, head=head)
@@ -212,11 +213,12 @@ def test_rejects_syntax_error_in_new_file(tmp_path: Path) -> None:
 
 def test_needs_human_for_annotation_reader(tmp_path: Path) -> None:
     base = "def f(x):\n    return x\n\nprint(f.__annotations__)\n"
-    head = "def f(x: int) -> int:\n    return x\n\nprint(f.__annotations__)\n"
+    head = _FUTURE + "def f(x: int) -> int:\n    return x\n\nprint(f.__annotations__)\n"
     repo, base_sha, head_sha = make_repo(tmp_path, base=base, head=head)
     code, cert, _err = run_certify(repo, base_sha, head_sha, "pkg/mod.py")
     assert code == 3
-    assert cert is not None and cert["verdict"] == "needs_human"
+    assert cert is not None
+    assert cert["verdict"] == "needs_human"
 
 
 def test_needs_human_for_exec_with_future_import(tmp_path: Path) -> None:
@@ -225,7 +227,8 @@ def test_needs_human_for_exec_with_future_import(tmp_path: Path) -> None:
     repo, base_sha, head_sha = make_repo(tmp_path, base=base, head=head)
     code, cert, _err = run_certify(repo, base_sha, head_sha, "pkg/mod.py")
     assert code == 3
-    assert cert is not None and cert["verdict"] == "needs_human"
+    assert cert is not None
+    assert cert["verdict"] == "needs_human"
 
 
 # --- Parameter and function shapes --------------------------------------
@@ -233,42 +236,45 @@ def test_needs_human_for_exec_with_future_import(tmp_path: Path) -> None:
 
 def test_certifies_async_function(tmp_path: Path) -> None:
     base = "async def f(x):\n    return x\n"
-    head = "async def f(x: int) -> int:\n    return x\n"
+    head = _FUTURE + "async def f(x: int) -> int:\n    return x\n"
     repo, base_sha, head_sha = make_repo(tmp_path, base=base, head=head)
     _certified(repo, base_sha, head_sha)
 
 
 def test_certifies_decorated_function(tmp_path: Path) -> None:
     base = "def deco(fn):\n    return fn\n\n@deco\ndef f(x):\n    return x\n"
-    head = "def deco(fn):\n    return fn\n\n@deco\ndef f(x: int) -> int:\n    return x\n"
+    head = _FUTURE + "def deco(fn):\n    return fn\n\n@deco\ndef f(x: int) -> int:\n    return x\n"
     repo, base_sha, head_sha = make_repo(tmp_path, base=base, head=head)
     _certified(repo, base_sha, head_sha)
 
 
 def test_certifies_nested_function(tmp_path: Path) -> None:
     base = "def outer():\n    def inner(x):\n        return x\n    return inner\n"
-    head = "def outer():\n    def inner(x: int) -> int:\n        return x\n    return inner\n"
+    head = (
+        _FUTURE
+        + "def outer():\n    def inner(x: int) -> int:\n        return x\n    return inner\n"
+    )
     repo, base_sha, head_sha = make_repo(tmp_path, base=base, head=head)
     _certified(repo, base_sha, head_sha)
 
 
 def test_certifies_class_body_method(tmp_path: Path) -> None:
     base = "class C:\n    def m(self, x):\n        return x\n"
-    head = "class C:\n    def m(self, x: int) -> int:\n        return x\n"
+    head = _FUTURE + "class C:\n    def m(self, x: int) -> int:\n        return x\n"
     repo, base_sha, head_sha = make_repo(tmp_path, base=base, head=head)
     _certified(repo, base_sha, head_sha)
 
 
 def test_certifies_positional_and_keyword_only(tmp_path: Path) -> None:
     base = "def f(a, /, b, *, c):\n    return a + b + c\n"
-    head = "def f(a: int, /, b: int, *, c: int) -> int:\n    return a + b + c\n"
+    head = _FUTURE + "def f(a: int, /, b: int, *, c: int) -> int:\n    return a + b + c\n"
     repo, base_sha, head_sha = make_repo(tmp_path, base=base, head=head)
     _certified(repo, base_sha, head_sha, min_python="3.8")
 
 
 def test_certifies_star_args_and_kwargs(tmp_path: Path) -> None:
     base = "def f(*args, **kwargs):\n    return args\n"
-    head = "def f(*args: int, **kwargs: str):\n    return args\n"
+    head = _FUTURE + "def f(*args: int, **kwargs: str):\n    return args\n"
     repo, base_sha, head_sha = make_repo(tmp_path, base=base, head=head)
     _certified(repo, base_sha, head_sha)
 
@@ -278,7 +284,7 @@ def test_certifies_star_args_and_kwargs(tmp_path: Path) -> None:
 
 def test_rejects_new_mypy_error(tmp_path: Path) -> None:
     base = "def f(x):\n    return x\n"
-    head = "def f(x: int) -> str:\n    return x\n"
+    head = _FUTURE + "def f(x: int) -> str:\n    return x\n"
     repo, base_sha, head_sha = make_repo(tmp_path, base=base, head=head)
     _rejected(repo, base_sha, head_sha, "mypy_error")
 
@@ -313,7 +319,7 @@ def test_exits_two_when_tests_path_is_missing(tmp_path: Path) -> None:
     repo, base_sha, head_sha = make_repo(
         tmp_path,
         base="def f():\n    return 1\n",
-        head="def f() -> int:\n    return 1\n",
+        head=_FUTURE + "def f() -> int:\n    return 1\n",
     )
     code, cert, _err = run_certify(repo, base_sha, head_sha, "pkg/mod.py", tests="does_not_exist")
     assert code == 2
@@ -363,7 +369,7 @@ def test_leaves_repo_clean_after_certifying(tmp_path: Path) -> None:
     repo, base_sha, head_sha = make_repo(
         tmp_path,
         base="def f():\n    return 1\n",
-        head="def f() -> int:\n    return 1\n",
+        head=_FUTURE + "def f() -> int:\n    return 1\n",
     )
     _certified(repo, base_sha, head_sha)
     _assert_repo_clean(repo)
@@ -374,11 +380,12 @@ def test_leaves_repo_clean_after_rejection(tmp_path: Path) -> None:
     repo, base_sha, head_sha = make_repo(
         tmp_path,
         base="def f(x):\n    return x\n",
-        head="def f(x: int) -> int:\n    return x\n",
+        head=_FUTURE + "def f(x: int) -> int:\n    return x\n",
         base_files={"pkg/__init__.py": "", "pkg/test_mod.py": test_body},
         head_files={"pkg/__init__.py": "", "pkg/test_mod.py": test_body},
     )
     code, cert, _err = run_certify(repo, base_sha, head_sha, "pkg/mod.py", tests="pkg/test_mod.py")
     assert code == 1, (code, cert, _err)
-    assert cert is not None and cert["verdict"] == "rejected"
+    assert cert is not None
+    assert cert["verdict"] == "rejected"
     _assert_repo_clean(repo)

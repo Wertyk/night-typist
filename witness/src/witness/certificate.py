@@ -22,6 +22,8 @@ REJECTION_CODES = frozenset(
         "logic_changed",
         "name_collision",
         "unavailable_import",
+        "missing_future_import",
+        "import_failed",
         "tests_failed",
         "mypy_error",
         "hint_contradicted",

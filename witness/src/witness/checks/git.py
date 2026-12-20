@@ -41,6 +41,26 @@ def ensure_clean(repo: Path) -> None:
         )
 
 
+def tracked_files(repo: Path) -> list[str]:
+    """List paths in the clean checkout, not ignored files or Git metadata."""
+
+    proc = run(["git", "-C", str(repo), "ls-files", "-z"])
+    if proc.returncode != 0:
+        raise WitnessError(f"could not list tracked files: {proc.stderr.strip()}")
+    return sorted(proc.stdout.split("\0")[:-1])
+
+
+def resolve_inside(repo: Path, arg: str, what: str) -> Path:
+    """Resolve symlinks before letting any tool consume a checkout path."""
+
+    path = (repo / arg).resolve()
+    if not path.is_relative_to(repo):
+        raise WitnessError(f"{what} {arg!r} resolves outside the checkout")
+    if not path.is_file() and not (what == "--tests" and path.is_dir()):
+        raise WitnessError(f"invalid {what} path {arg!r} in {repo}")
+    return path
+
+
 def diff_changes(repo: Path, base: str, head: str) -> list[ChangeEntry]:
     """List every path changed between ``base`` and ``head``, with its status."""
 
@@ -56,7 +76,7 @@ def diff_changes(repo: Path, base: str, head: str) -> list[ChangeEntry]:
             continue
         parts = line.split("\t")
         status = parts[0]
-        if status.startswith("R") or status.startswith("C"):
+        if status.startswith(("R", "C")):
             entries.append(ChangeEntry(status=status, path=parts[2], old_path=parts[1]))
         else:
             entries.append(ChangeEntry(status=status, path=parts[1]))

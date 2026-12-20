@@ -14,32 +14,54 @@ import inspect
 import io
 import json
 import os
-import re
 import sys
+import traceback
+from functools import partial
 from pathlib import Path
 from types import CodeType, FrameType
 from typing import Any
 
-from witness.checks.pytest_check import extract_failures
+from witness.checks.git import resolve_inside
 
 # typeguard internals are version-sensitive; import lazily after the CLI is parsed.
 
 
-class _Tracker:
-    """Tracks the current pytest node id via a tiny plugin."""
+def _last_line(exc: BaseException) -> str:
+    return "".join(traceback.format_exception_only(exc)).strip().splitlines()[-1]
 
-    current: str | None = None
+
+class _Tracker:
+    """Use pytest reports, not the format or verbosity of its terminal summary."""
+
+    def __init__(self, target: Path) -> None:
+        self.target = target
+        self.current: str | None = None
+        self.failures: list[str] = []
+        self.import_error: str | None = None
 
     def pytest_runtest_setup(self, item: Any) -> None:
-        _Tracker.current = item.nodeid
+        self.current = item.nodeid
 
-    def pytest_runtest_teardown(self, item: Any, nextitem: Any) -> None:
-        _Tracker.current = None
+    def pytest_runtest_teardown(self) -> None:
+        self.current = None
+
+    def pytest_runtest_logreport(self, report: Any) -> None:
+        if report.failed:
+            self.failures.append(report.nodeid)
+
+    def pytest_exception_interact(self, node: Any, call: Any, report: Any) -> None:
+        if report.when == "collect" and node.path.resolve() == self.target:
+            exc = call.excinfo.value
+            # pytest wraps ImportError and SyntaxError during collection.
+            if isinstance(exc, node.CollectError) and exc.__cause__ is not None:
+                exc = exc.__cause__
+            self.import_error = _last_line(exc)
 
 
 class _Recorder:
-    def __init__(self, target_file: str) -> None:
-        self.target_file = target_file
+    def __init__(self, tracker: _Tracker) -> None:
+        self.tracker = tracker
+        self.target_file = str(tracker.target)
         self.pending: dict[int, list[dict[str, Any]]] = {}
         self.violations: list[dict[str, Any]] = []
         self.witnessed: set[str] = set()
@@ -76,27 +98,23 @@ class _Recorder:
             frame = frame.f_back
         return None
 
-    def _on_return(self, code: CodeType, offset: int, retval: object) -> None:
-        if not self._is_target(code):
+    def _on_accept(
+        self, code: CodeType, _offset: int, _value: object, *, yielding: bool = False
+    ) -> None:
+        """A generator yield accepts the input; suspending at `await` does not."""
+
+        if not self._is_target(code) or (yielding and code.co_flags & inspect.CO_COROUTINE):
             return
         if self._is_function(code):
             self.witnessed.add(code.co_qualname)
         frame = self._frame()
         self._finalize(id(frame) if frame is not None else None, True)
 
-    def _on_unwind(self, code: CodeType, offset: int, exc: object) -> None:
+    def _on_unwind(self, code: CodeType, _offset: int, _exc: object) -> None:
         if not self._is_target(code):
             return
         frame = self._frame()
         self._finalize(id(frame) if frame is not None else None, False)
-
-    def _on_yield(self, code: CodeType, offset: int, retval: object) -> None:
-        if not self._is_target(code):
-            return
-        if self._is_function(code):
-            self.witnessed.add(code.co_qualname)
-        frame = self._frame()
-        self._finalize(id(frame) if frame is not None else None, True)
 
     def _finalize(self, frame_id: int | None, returned: bool) -> None:
         if frame_id is None:
@@ -106,7 +124,7 @@ class _Recorder:
             violation["returned"] = returned
             self.violations.append(violation)
 
-    def fail_callback(self, exc: BaseException, memo: object) -> None:
+    def fail_callback(self, exc: BaseException, _memo: object) -> None:
         frame = self._find_target_frame()
         if frame is None:
             return
@@ -118,16 +136,18 @@ class _Recorder:
                 "name": name,
                 "value_type": value_type,
                 "hint": hint,
-                "test_id": _Tracker.current,
+                "test_id": self.tracker.current,
             }
         )
 
     def start(self) -> None:
         monitoring = sys.monitoring
         events = monitoring.events
-        monitoring.register_callback(self.tool_id, events.PY_RETURN, self._on_return)
+        monitoring.register_callback(self.tool_id, events.PY_RETURN, self._on_accept)
         monitoring.register_callback(self.tool_id, events.PY_UNWIND, self._on_unwind)
-        monitoring.register_callback(self.tool_id, events.PY_YIELD, self._on_yield)
+        monitoring.register_callback(
+            self.tool_id, events.PY_YIELD, partial(self._on_accept, yielding=True)
+        )
         monitoring.set_events(
             self.tool_id,
             events.PY_RETURN | events.PY_UNWIND | events.PY_YIELD,
@@ -139,38 +159,32 @@ class _Recorder:
 
 
 def _parse_violation(exc: BaseException) -> tuple[str, str | None, str | None, str]:
+    # Typeguard appends the outer context last, after any bad container items.
     path = list(getattr(exc, "_path", ()))
-    args = exc.args
-    core = args[0] if args else ""
-    kind = "unknown"
-    name: str | None = None
-    value_type: str | None = None
+    if not path:
+        return "unknown", None, None, str(exc)
+    context, _, actual = path.pop().rpartition(" (")
+    value_type = actual.removesuffix(")")
+    # The outer typeguard check still holds the actual annotation. Formatting it
+    # keeps unions and parameterized types intact instead of quoting the error
+    # for just one alternative or one element.
+    tb = exc.__traceback__
+    if tb is not None and "annotation" in tb.tb_frame.f_locals:
+        hint = inspect.formatannotation(tb.tb_frame.f_locals["annotation"])
+    else:
+        hint = str(exc.args[0]).removeprefix("is not an instance of ")
     if path:
-        first = path[0]
-        if first.startswith("argument"):
-            match = re.match(r'argument "([^"]*)" \(([^)]*)\)', first)
-            if match:
-                kind = "parameter"
-                name = match.group(1)
-                value_type = match.group(2)
-        elif first.startswith("the return value"):
-            match = re.match(r"the return value \(([^)]*)\)", first)
-            if match:
-                kind = "return"
-                value_type = match.group(1)
-    return kind, name, value_type, _extract_hint(core)
-
-
-def _extract_hint(core: str) -> str:
-    for pattern in (
-        r"is not an instance of (.+)$",
-        r"is not compatible with (.+)$",
-        r"is not (.+)$",
-    ):
-        match = re.search(pattern, core)
-        if match:
-            return match.group(1)
-    return core
+        hint += f" ({' of '.join(path)} {exc.args[0]})"
+    if context.startswith("argument "):
+        return "parameter", context.partition('"')[2].removesuffix('"'), value_type, hint
+    if context.startswith("value assigned to "):
+        return "assignment", context.removeprefix("value assigned to "), value_type, hint
+    kinds = {
+        "the return value": "return",
+        "the yielded value": "yield",
+        "the value sent to generator": "send",
+    }
+    return kinds.get(context, "unknown"), None, value_type, hint
 
 
 def module_name_from_path(file: str) -> str:
@@ -182,62 +196,73 @@ def module_name_from_path(file: str) -> str:
     return ".".join(parts)
 
 
+def _pytest(tracker: _Tracker, tests: Path) -> int:
+    import pytest
+
+    return pytest.main(
+        [
+            str(tests),
+            "--doctest-modules",
+            str(tracker.target),
+            "-q",
+            "--tb=no",
+            "-p",
+            "no:cacheprovider",
+        ],
+        plugins=[tracker],
+    )
+
+
+def _record(repo: Path, tests: Path, tracker: _Tracker, recorder: _Recorder) -> int:
+    import typeguard
+    import typeguard._config as config
+
+    config.global_config.typecheck_fail_callback = recorder.fail_callback
+    module = module_name_from_path(str(tracker.target.relative_to(repo)))
+    typeguard.install_import_hook(packages=[module])
+    recorder.start()
+    try:
+        # Doctest collection can bypass the import hook. Instrument the target first.
+        try:
+            importlib.import_module(module)
+        except Exception as exc:
+            tracker.import_error = _last_line(exc)
+            return 2
+        return _pytest(tracker, tests)
+    finally:
+        recorder.stop()
+
+
 def run(argv: list[str]) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--repo", required=True)
     parser.add_argument("--file", required=True)
     parser.add_argument("--tests", required=True)
-    parser.add_argument("--output", required=True)
+    parser.add_argument("--plain", action="store_true")
     args = parser.parse_args(argv)
 
     repo = Path(args.repo).resolve()
-    target = (repo / args.file).resolve()
-
-    import typeguard
-    import typeguard._config as config
-
-    recorder = _Recorder(str(target))
-    config.global_config.typecheck_fail_callback = recorder.fail_callback
-    module_name = module_name_from_path(args.file)
-    typeguard.install_import_hook(packages=[module_name])
-    recorder.start()
-
+    tracker = _Tracker(resolve_inside(repo, args.file, "--file"))
+    tests = resolve_inside(repo, args.tests, "--tests")
     os.chdir(repo)
     sys.path.insert(0, str(repo))
-    # Import the target before pytest collects it: pytest's doctest collection
-    # loads the module through a path-based loader that bypasses typeguard's
-    # meta-path hook, and a first import through that path would leave the
-    # module uninstrumented for every later import.
-    importlib.import_module(module_name)
-
-    try:
-        import pytest
-
-        output = io.StringIO()
-        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
-            exit_code = pytest.main(
-                [
-                    args.tests,
-                    "--doctest-modules",
-                    args.file,
-                    "-q",
-                    "--tb=no",
-                    "-p",
-                    "no:cacheprovider",
-                ],
-                plugins=[_Tracker()],
-            )
-    finally:
-        recorder.stop()
+    output = io.StringIO()
+    recorder = None if args.plain else _Recorder(tracker)
+    with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+        if recorder is None:
+            exit_code = _pytest(tracker, tests)
+        else:
+            exit_code = _record(repo, tests, tracker, recorder)
 
     result = {
-        "violations": recorder.violations,
-        "witnessed": sorted(recorder.witnessed),
-        "failures": list(extract_failures(output.getvalue())),
-        "no_tests": exit_code == 5,
+        "violations": recorder.violations if recorder else [],
+        "witnessed": sorted(recorder.witnessed) if recorder else [],
+        "failures": tracker.failures,
+        "import_error": tracker.import_error,
+        "stdout": output.getvalue(),
         "exit_code": exit_code,
     }
-    Path(args.output).write_text(json.dumps(result), encoding="utf-8")
+    print(json.dumps(result))
     return 0
 
 

@@ -116,14 +116,18 @@ _RUNTIME_CLASS_BASES = frozenset(
 )
 
 
+def _decorator_name(node: ast.expr) -> str | None:
+    return _expr_name(node.func if isinstance(node, ast.Call) else node)
+
+
 def _is_runtime_class(node: ast.ClassDef) -> bool:
     for decorator in node.decorator_list:
-        name = _expr_name(decorator)
+        name = _decorator_name(decorator)
         if name in _RUNTIME_CLASS_DECORATORS:
             return True
     for base in node.bases:
-        name = _expr_name(base)
-        if name in _RUNTIME_CLASS_BASES:
+        name = _expr_name(base.value if isinstance(base, ast.Subscript) else base)
+        if name and name.removeprefix("typing.") in _RUNTIME_CLASS_BASES:
             return True
     return False
 
@@ -198,10 +202,25 @@ def runtime_class_findings(base: ast.Module, head: ast.Module) -> list[ReaderFin
 
 def _is_singledispatch_function(node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
     for decorator in node.decorator_list:
-        name = _expr_name(decorator)
+        name = _decorator_name(decorator)
         if name == "singledispatch" or name == "functools.singledispatch":
             return True
         if name is not None and name.endswith(".register"):
+            return True
+    return False
+
+
+def reads_annotations(tree: ast.Module) -> bool:
+    """Survey all potential readers, without requiring an annotation change."""
+
+    if annotation_reader_findings(tree) or dynamic_exec_findings(tree):
+        return True
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ClassDef) and _is_runtime_class(node):
+            return True
+        if isinstance(
+            node, (ast.FunctionDef, ast.AsyncFunctionDef)
+        ) and _is_singledispatch_function(node):
             return True
     return False
 

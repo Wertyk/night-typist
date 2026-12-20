@@ -8,6 +8,11 @@ import builtins
 # Names introduced in ``typing`` after 3.7. A name absent from the map is assumed to have
 # existed since at least 3.7; the default ``--min-python`` is 3.7.
 _TYPING_INTRODUCED: dict[str, tuple[int, int]] = {
+    "SupportsIndex": (3, 8),
+    "final": (3, 8),
+    "get_args": (3, 8),
+    "get_origin": (3, 8),
+    "runtime_checkable": (3, 8),
     "Literal": (3, 8),
     "Final": (3, 8),
     "Protocol": (3, 8),
@@ -15,6 +20,9 @@ _TYPING_INTRODUCED: dict[str, tuple[int, int]] = {
     "Annotated": (3, 9),
     "TypeGuard": (3, 10),
     "ParamSpec": (3, 10),
+    "ParamSpecArgs": (3, 10),
+    "ParamSpecKwargs": (3, 10),
+    "is_typeddict": (3, 10),
     "Concatenate": (3, 10),
     "TypeAlias": (3, 10),
     "Never": (3, 11),
@@ -26,7 +34,16 @@ _TYPING_INTRODUCED: dict[str, tuple[int, int]] = {
     "LiteralString": (3, 11),
     "assert_type": (3, 11),
     "assert_never": (3, 11),
+    "dataclass_transform": (3, 11),
+    "get_overloads": (3, 11),
+    "clear_overloads": (3, 11),
+    "reveal_type": (3, 11),
     "override": (3, 12),
+    "TypeAliasType": (3, 12),
+    "NoDefault": (3, 13),
+    "get_protocol_members": (3, 13),
+    "is_protocol": (3, 13),
+    "evaluate_forward_ref": (3, 14),
     "TypeIs": (3, 13),
     "ReadOnly": (3, 13),
 }
@@ -102,16 +119,21 @@ def added_names(node: ast.stmt) -> list[str]:
     return []
 
 
-def _is_future_annotations(node: ast.stmt) -> bool:
+def is_future_annotations(node: ast.stmt) -> bool:
     return (
         isinstance(node, ast.ImportFrom)
+        and node.level == 0
         and node.module == "__future__"
         and any(alias.name == "annotations" for alias in node.names)
     )
 
 
 def _is_typing_import(node: ast.stmt) -> bool:
-    return isinstance(node, ast.ImportFrom) and node.module in ("typing", "collections.abc")
+    return (
+        isinstance(node, ast.ImportFrom)
+        and node.level == 0
+        and node.module in ("typing", "collections.abc")
+    )
 
 
 def _is_type_checking_block(node: ast.stmt) -> bool:
@@ -143,8 +165,71 @@ def _is_typevar_assignment(node: ast.stmt) -> bool:
     return isinstance(name_arg, str) and name_arg == target.id
 
 
+def import_bindings(tree: ast.Module) -> dict[str, str]:
+    """Resolve module-level aliases used by eager TypeVar arguments."""
+
+    bindings = {}
+    for stmt in tree.body:
+        if isinstance(stmt, ast.ImportFrom) and not stmt.level:
+            for alias in stmt.names:
+                bindings[alias.asname or alias.name] = f"{stmt.module}.{alias.name}"
+        elif isinstance(stmt, ast.Import):
+            for alias in stmt.names:
+                root = alias.name.partition(".")[0]
+                bindings[alias.asname or root] = alias.name if alias.asname else root
+    return bindings
+
+
+def _qualified_name(expr: ast.expr, bindings: dict[str, str]) -> str:
+    root, dot, rest = ast.unparse(expr).partition(".")
+    return bindings.get(root, root) + dot + rest
+
+
+def _eager_reference_supported(name: str, minimum: tuple[int, int]) -> bool:
+    module, _, attr = name.rpartition(".")
+    if module in ("typing", "collections.abc"):
+        return typing_name_available(module, attr, minimum)
+    if module in ("", "builtins") and attr in ("ExceptionGroup", "BaseExceptionGroup"):
+        return minimum >= (3, 11)
+    return True
+
+
+def _pep585_generic(name: str) -> bool:
+    return name in {"list", "dict", "tuple", "set", "frozenset", "type"} or name.startswith(
+        ("collections.", "builtins.", "re.", "contextlib.", "os.PathLike")
+    )
+
+
+def _typevar_supported(
+    node: ast.Assign, minimum: tuple[int, int], bindings: dict[str, str]
+) -> bool:
+    """A future import never postpones evaluation of TypeVar arguments."""
+
+    assert isinstance(node.value, ast.Call)
+    required = {"default": (3, 13), "infer_variance": (3, 12)}
+    if any(minimum < required.get(kw.arg or "", minimum) for kw in node.value.keywords):
+        return False
+    for expr in ast.walk(node.value):
+        if isinstance(expr, (ast.Name, ast.Attribute)):
+            if not _eager_reference_supported(_qualified_name(expr, bindings), minimum):
+                return False
+        elif (
+            isinstance(expr, ast.BinOp) and isinstance(expr.op, ast.BitOr) and minimum < (3, 10)
+        ) or (
+            isinstance(expr, ast.Subscript)
+            and minimum < (3, 9)
+            and _pep585_generic(_qualified_name(expr.value, bindings))
+        ):
+            return False
+    return True
+
+
 def classify_addition(
-    node: ast.stmt, base_names: set[str], min_python: tuple[int, int]
+    node: ast.stmt,
+    base_names: set[str],
+    min_python: tuple[int, int],
+    *,
+    bindings: dict[str, str] | None = None,
 ) -> str | None:
     """Return a reason code for a disallowed addition, or ``None`` when it is allowed.
 
@@ -160,7 +245,12 @@ def classify_addition(
     ``unavailable_import``.
     """
 
-    if _is_future_annotations(node):
+    if any(isinstance(item, ast.alias) and item.name == "*" for item in ast.walk(node)):
+        return "logic_changed"
+    if is_future_annotations(node):
+        assert isinstance(node, ast.ImportFrom)
+        if len(node.names) != 1:
+            return "logic_changed"
         return _collision(node, base_names)
     if _is_typing_import(node):
         assert isinstance(node, ast.ImportFrom)
@@ -173,6 +263,9 @@ def classify_addition(
     if _is_type_checking_block(node):
         return _collision(node, base_names)
     if _is_typevar_assignment(node):
+        assert isinstance(node, ast.Assign)
+        if not _typevar_supported(node, min_python, bindings or {}):
+            return "unavailable_import"
         return _collision(node, base_names)
     return "logic_changed"
 

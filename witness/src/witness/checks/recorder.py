@@ -2,14 +2,10 @@
 
 from __future__ import annotations
 
-import json
-import os
-import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from witness.checks.git import make_temp_dir
-from witness.checks.process import run
+from witness.checks.pytest_check import run_suite
 
 
 @dataclass(frozen=True)
@@ -29,6 +25,7 @@ class RecorderResult:
     witnessed: tuple[str, ...]
     failures: tuple[str, ...] = ()
     no_tests: bool = False
+    import_error: str | None = None
 
 
 def run_recorder(
@@ -40,39 +37,7 @@ def run_recorder(
 ) -> RecorderResult:
     """Run the tests once with the recorder and return every recorded violation."""
 
-    output_dir = make_temp_dir("witness-recorder-")
-    output = output_dir / "result.json"
-
-    env = dict(os.environ)
-    env["PYTHONDONTWRITEBYTECODE"] = "1"
-
-    proc = run(
-        [
-            sys.executable,
-            "-m",
-            "witness.checks._recorder_runner",
-            "--repo",
-            str(repo),
-            "--file",
-            file,
-            "--tests",
-            tests,
-            "--output",
-            str(output),
-        ],
-        cwd=str(repo),
-        timeout=timeout,
-        env=env,
-    )
-    if proc.returncode != 0:
-        # A failing test run is not a recorder failure; only a crash is. The runner
-        # always writes its result file on success.
-        if output.exists():
-            data = json.loads(output.read_text(encoding="utf-8"))
-        else:
-            raise RuntimeError(f"recorder crashed: {proc.stderr.strip() or proc.stdout.strip()}")
-    else:
-        data = json.loads(output.read_text(encoding="utf-8"))
+    data = run_suite(repo, tests, file, record=True, timeout=timeout)
 
     violations = tuple(
         Violation(
@@ -87,8 +52,10 @@ def run_recorder(
         for v in data["violations"]
     )
     witnessed = tuple(data["witnessed"])
-    failures = tuple(data.get("failures", ()))
-    no_tests = bool(data.get("no_tests", False))
     return RecorderResult(
-        violations=violations, witnessed=witnessed, failures=failures, no_tests=no_tests
+        violations=violations,
+        witnessed=witnessed,
+        failures=tuple(data["failures"]),
+        no_tests=data["exit_code"] == 5,
+        import_error=data["import_error"],
     )
