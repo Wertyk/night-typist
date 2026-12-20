@@ -15,12 +15,39 @@ const page = z.object({
     }),
   ),
 });
-const pulls = z.object({
-  pullRequests: z.array(
-    z.object({ key: z.string(), commit: z.object({ sha: z.string() }).nullish() }),
-  ),
+const analysis = z.object({
+  key: z.string(),
+  commit: z.object({ sha: z.string() }).nullish(),
+  analysisDate: z.string().nullish(),
+  status: z.object({ qualityGateStatus: z.string().nullish() }).nullish(),
 });
-const gate = z.object({ projectStatus: z.object({ status: z.string() }) });
+const pulls = z.object({ pullRequests: z.array(analysis) });
+const gate = z.object({
+  projectStatus: z.object({
+    status: z.string(),
+    conditions: z
+      .array(
+        z.object({
+          metricKey: z.string(),
+          status: z.string(),
+          actualValue: z.string().optional(),
+          errorThreshold: z.string().optional(),
+        }),
+      )
+      .optional(),
+  }),
+});
+
+function feedback(data: unknown, status: string) {
+  const parsed = gate.safeParse(data);
+  if (!parsed.success || parsed.data.projectStatus.status !== status || status === "OK") return [];
+  return (parsed.data.projectStatus.conditions ?? [])
+    .filter((c) => c.status === "ERROR")
+    .map(
+      (c) =>
+        `Quality gate failed: ${c.metricKey} ${c.actualValue ?? "unknown"} (threshold ${c.errorThreshold ?? "unknown"})`,
+    );
+}
 
 class Deadline extends Error {}
 export function sonarGate(
@@ -72,15 +99,31 @@ export function sonarGate(
   }
   async function readGate(
     pullRequest: string,
-    headSha: string,
+    row: z.infer<typeof analysis>,
     end: number,
   ): Promise<GateCheck | null> {
-    const data = gate.parse(
-      await get("qualitygates/project_status", { projectKey: project, pullRequest }, end),
-    );
+    const status = row.status?.qualityGateStatus;
+    if (!status || !row.analysisDate) return null;
+    // The separate endpoint has no commit identity. It can explain, never decide.
+    const data = await get(
+      "qualitygates/project_status",
+      { projectKey: project, pullRequest },
+      Math.min(end, Date.now() + 10000),
+    ).catch(() => null);
     const found = await issues({ componentKeys: project, pullRequest }, end);
-    if ((await listed(pullRequest, end))?.commit?.sha !== headSha) return null;
-    return { status: data.projectStatus.status === "OK" ? "passed" : "failed", issues: found };
+    const after = await listed(pullRequest, end);
+    if (
+      after?.commit?.sha !== row.commit?.sha ||
+      after?.analysisDate !== row.analysisDate ||
+      after?.status?.qualityGateStatus !== status
+    )
+      return null;
+    const reasons = feedback(data, status);
+    return {
+      status: status === "OK" ? "passed" : "failed",
+      issues: found,
+      ...(reasons.length ? { feedback: reasons } : {}),
+    };
   }
   return {
     baselineIssues: (file) => issues({ componentKeys: `${project}:${file}`, branch }, Infinity),
@@ -94,7 +137,7 @@ export function sonarGate(
           const row = await listed(pullRequest, end);
           seen ||= !!row;
           if (row?.commit?.sha === headSha) {
-            const result = await readGate(pullRequest, headSha, end);
+            const result = await readGate(pullRequest, row, end);
             if (result) return result;
           }
           await sleep(Math.max(0, Math.min(5000, end - Date.now())));

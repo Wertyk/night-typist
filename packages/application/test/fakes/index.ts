@@ -73,6 +73,9 @@ export class FakeSurveyor implements Surveyor {
 }
 
 export class FakeWorkbench implements Workbench {
+  async mergeTree(): ReturnType<Workbench["mergeTree"]> {
+    return { same: true } as const;
+  }
   readonly commits: { worktree: string; file: string }[] = [];
   cleaned: string[] = [];
   changed = true;
@@ -230,9 +233,22 @@ export class FakeLedger implements EffectLedger {
     this.calls.push({ op: "lookup", key });
     return this.entries.get(key) ?? null;
   }
+  async releaseIntent(key: string): Promise<void> {
+    if (this.entries.get(key)?.receipt === null) this.entries.delete(key);
+  }
   async recordIntent(key: string): Promise<void> {
     this.calls.push({ op: "intent", key });
     this.entries.set(key, { key, intent: true, receipt: this.entries.get(key)?.receipt ?? null });
+  }
+  async recordMergeEvidence(key: string, confirmed: PullRequest) {
+    const prior = this.entries.get(key)?.receipt as PullRequest | undefined;
+    if (
+      prior?.mergeReceipt &&
+      prior.mergeReceipt === confirmed.mergeReceipt &&
+      prior.headSha === confirmed.headSha &&
+      (!prior.tree || prior.tree === "unverified")
+    )
+      this.entries.set(key, { key, intent: true, receipt: confirmed });
   }
   async recordOutcome(key: string, receipt: unknown): Promise<void> {
     this.calls.push({ op: "outcome", key });

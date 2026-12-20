@@ -24,6 +24,11 @@ function fixture(profileName = "Sonar way comprehensive") {
     model: true,
     base: true,
     project: true,
+    protection: { strict: true, contexts: ["SonarQube Cloud Code Analysis"] } as {
+      strict: boolean;
+      contexts?: string[];
+      checks?: { context: string }[];
+    } | null,
   };
   const sha = "a".repeat(40);
   const analysis = { elapsed: 0, readyAt: 0, offlineUntil: 0, polls: 0 };
@@ -48,6 +53,10 @@ function fixture(profileName = "Sonar way comprehensive") {
     if (path.endsWith("/user")) return Response.json({ login: "crew" });
     if (path.includes("/git/ref/"))
       return checks.base ? Response.json({ object: { sha } }) : new Response(null, { status: 404 });
+    if (path.endsWith("/branches/master/protection"))
+      return checks.protection
+        ? Response.json({ required_status_checks: checks.protection })
+        : new Response(null, { status: 404 });
     if (path.endsWith("/commits")) {
       expect(searchParams.get("sha")).toBe("master");
       expect(searchParams.get("per_page")).toBe("5");
@@ -158,6 +167,22 @@ it("doctor checks the pinned base, permissions, profile and local prerequisites 
   expect(f.http.mock.calls.filter(([url]) => url.includes("components/show"))).toHaveLength(1);
   expect(f.command()).toContain("survey");
   expect(f.command()).not.toContain("push");
+});
+it.each([
+  null,
+  { strict: false, contexts: ["SonarQube Cloud Code Analysis"] },
+  { strict: true, contexts: ["build"] },
+])("warns about base protection %j without blocking", async (protection) => {
+  const f = fixture();
+  f.checks.protection = protection;
+  expect(await main(["doctor", "--config", f.path], f.root)).toBe(0);
+  expect(f.lines()).toMatch(/WARN boltons .*protection.*up to date.*SonarQube/);
+});
+it("recognizes a strict required SonarQube check", async () => {
+  const f = fixture();
+  f.checks.protection = { strict: true, checks: [{ context: "SonarQube Cloud Code Analysis" }] };
+  expect(await main(["doctor", "--config", f.path], f.root)).toBe(0);
+  expect(f.lines()).toMatch(/OK boltons .*protection/);
 });
 it("warns once without failing preflight when no GitHub check belongs to the SonarQube app", async () => {
   const f = fixture();
@@ -289,7 +314,9 @@ it("stops the analysis wait at the shift deadline rather than skipping the targe
 });
 it("reports every failed probe, including low disk, a denied analysis and battery operation", async () => {
   const f = fixture();
-  for (const k of Object.keys(f.checks) as (keyof typeof f.checks)[]) f.checks[k] = false;
+  for (const k of Object.keys(f.checks) as (keyof typeof f.checks)[]) {
+    if (k !== "protection") f.checks[k] = false;
+  }
   f.checks.base = true;
   f.stub("pmset", "Battery Power");
   f.stub("tirion", "");

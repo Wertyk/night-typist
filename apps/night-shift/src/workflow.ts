@@ -6,6 +6,7 @@ import {
   agentStep,
   createOmega,
   defineWorkflow,
+  FileOmegaDurableTaskJournalStore,
   type ModelProvider,
   tool,
   toolStep,
@@ -97,6 +98,7 @@ export async function workflowRun(c: Crew, active: Active, model?: ModelProvider
     tool({
       name,
       description: name,
+      annotations: { idempotent: true },
       inputSchema: {},
       execute: async () => {
         step = name;
@@ -116,12 +118,20 @@ export async function workflowRun(c: Crew, active: Active, model?: ModelProvider
       },
     }),
   );
-  const app = createOmega({ tools, agents, providers: [crew.model], maxTurns: 2 });
+  const journal = {
+    runId: active.id,
+    store: new FileOmegaDurableTaskJournalStore(join(c.state, "tools", `${active.id}.json`)),
+  };
+  const app = createOmega({ tools, agents, providers: [crew.model], maxTurns: 2, journal });
   const runner = new AgentWorkflowRunner({
     runtime: app.runtime,
     agents: [crew.dispatcher.spec, crew.reviewer.spec],
     stepHooks: {
-      agentRunOptions: () => ({ strictToolAllowlist: true }),
+      // The reviewer may give exactly the same answer on two different passes.
+      agentRunOptions: ({ node }) => ({
+        strictToolAllowlist: true,
+        journal: { ...journal, epochId: `${node.id}/${active.attempt}` },
+      }),
       beforeNode({ node }) {
         c.observer?.begin(node.id, active.batchId, active.attempt);
         if (node.kind !== "agent") return;
@@ -131,6 +141,7 @@ export async function workflowRun(c: Crew, active: Active, model?: ModelProvider
       },
       afterNode({ node }) {
         if (node.kind === "agent") c.inject(`${node.id}:after`);
+        if (node.id === "annotate") c.inject("journal:during");
       },
     },
     onEvent: (e) => {

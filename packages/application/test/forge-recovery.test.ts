@@ -9,6 +9,7 @@ import {
   type PullRequest,
   parkBatch,
   publishBatch,
+  reconcilePastIntent,
   witnessBatch,
 } from "../src/index.ts";
 import { fakeCrew, plannedBatch, SHA } from "./fakes/index.ts";
@@ -99,6 +100,56 @@ describe("recovering a publication", () => {
   });
 });
 
+it("does not credit a superseded push or issue it again", async () => {
+  const { d, pr } = await published();
+  const key = `${branch}@${SHA(7).slice(0, 12)}/push`;
+  const batch = await d.store.load(batchId);
+  if (!batch) throw new Error();
+  await d.ledger.recordIntent(key);
+  const push = vi.spyOn(d.forge, "push");
+  await reconcilePastIntent(d, batch, key);
+  expect((await d.ledger.lookup(key))?.receipt).toEqual({
+    state: "superseded",
+    observed: pr.headSha,
+  });
+  expect(push).not.toHaveBeenCalled();
+});
+it("an interrupted PR open uses a stable lookup before reissuing the action", async () => {
+  const d = await certify();
+  vi.spyOn(d.forge, "openPullRequest").mockRejectedValueOnce(new Error("lost"));
+  await expect(publishBatch(d, ref)).rejects.toThrow("lost");
+  const find = vi.spyOn(d.forge, "findPullRequest");
+  expect(await publishBatch(d, ref)).toMatchObject({ value: { batch: { state: "published" } } });
+  expect(find).toHaveBeenCalledWith(branch, "open");
+});
+it("stores the merge before fetching its tree and retries only the comparison", async () => {
+  const { d } = await published();
+  await awaitGate(d, ref, 500);
+  await judgeBatch(d, ref);
+  const key = `${branch}@${SHA(1).slice(0, 12)}/merge`;
+  const compare = vi
+    .spyOn(d.workbench, "mergeTree")
+    .mockRejectedValueOnce(new Error("fetch failed"));
+  await expect(mergeBatch(d, ref)).rejects.toThrow("fetch failed");
+  expect((await d.ledger.lookup(key))?.receipt).toMatchObject({ mergeReceipt: "merge-1" });
+  const lookup = vi.spyOn(d.forge, "findPullRequest");
+  expect(await mergeBatch(d, ref)).toMatchObject({ value: { tree: "certified" } });
+  expect(lookup).not.toHaveBeenCalled();
+  expect(d.forge.merged).toHaveLength(1);
+  expect(compare).toHaveBeenCalledTimes(2);
+});
+it("a merge with unreadable trees stays merged but cannot count as certified", async () => {
+  const { d } = await published();
+  await awaitGate(d, ref, 500);
+  await judgeBatch(d, ref);
+  vi.spyOn(d.workbench, "mergeTree").mockResolvedValue(null);
+  expect(await mergeBatch(d, ref)).toMatchObject({
+    value: { tree: "unverified", batch: { state: "merged" } },
+  });
+  expect((await buildReport(d)).wentWrong).toMatchObject([
+    { text: "merge_tree_unverified", evidence: { detail: expect.stringContaining("pending") } },
+  ]);
+});
 describe("a blind quality gate", () => {
   const blind = { status: "blind", issues: [] } as const;
   it.each(["closed", "open"])(
@@ -248,6 +299,25 @@ describe.each(["gate", "merge"])("forge changes before %s", (step) => {
   });
 });
 
+it("checks the outside state just before parking, even after a timeout", async () => {
+  const { d, pr } = await published();
+  d.qualityGate.check = { status: "timeout", issues: [] };
+  await awaitGate(d, ref, 500);
+  await judgeBatch(d, ref);
+  d.forge.prs.set(branch, { ...pr, state: "merged", mergedBy: "human" });
+  expect(await parkBatch(d, ref, "timeout")).toMatchObject({
+    value: { batch: { state: "merged", note: "merged_by_human" } },
+  });
+  expect(d.journal.events.some((e) => e.outcome === "parked")).toBe(false);
+});
+it("passes agreeing failed conditions to review without inventing issues", async () => {
+  const { d } = await published();
+  d.qualityGate.check = { status: "failed", issues: [], feedback: ["coverage below 80"] };
+  await awaitGate(d, ref, 500);
+  expect(await judgeBatch(d, ref)).toMatchObject({
+    value: { decision: { kind: "retry", reasons: ["coverage below 80"] } },
+  });
+});
 it("does not park a completed merge or trust an absent certificate", async () => {
   const { d } = await published();
   await awaitGate(d, ref, 500);

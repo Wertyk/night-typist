@@ -1,7 +1,13 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import type { BatchStore, EffectLedger, Shift, StoredBatch } from "@night-typist/application";
+import type {
+  BatchStore,
+  EffectLedger,
+  PullRequest,
+  Shift,
+  StoredBatch,
+} from "@night-typist/application";
 
 // The OS releases SQLite's exclusive file lock on SIGKILL. A PID written by a
 // previous owner is diagnostic only; there is no stale-file deletion race.
@@ -70,8 +76,21 @@ export function sqliteState(dir: string) {
       const row = db.prepare("SELECT receipt FROM ledger WHERE key=?").get(key);
       return row ? { key, intent: true, receipt: JSON.parse(String(row.receipt)) } : null;
     },
+    async releaseIntent(key: string) {
+      db.prepare("DELETE FROM ledger WHERE key=? AND receipt IS NULL").run(key);
+    },
     async recordIntent(key: string) {
       db.prepare("INSERT OR IGNORE INTO ledger VALUES (?,NULL)").run(key);
+    },
+    async recordMergeEvidence(key: string, confirmed: PullRequest) {
+      db.prepare(`UPDATE ledger SET receipt=? WHERE key=?
+        AND receipt->>'mergeReceipt'=? AND receipt->>'headSha'=?
+        AND coalesce(receipt->>'tree','unverified')='unverified'`).run(
+        JSON.stringify(confirmed),
+        key,
+        confirmed.mergeReceipt ?? null,
+        confirmed.headSha,
+      );
     },
     async recordOutcome(key: string, receipt: unknown) {
       db.prepare(
@@ -79,5 +98,11 @@ export function sqliteState(dir: string) {
       ).run(key, JSON.stringify(receipt));
     },
   } satisfies BatchStore & EffectLedger;
-  return { ...state, get, put, close: () => db.close() };
+  function pending() {
+    return db
+      .prepare("SELECT key FROM ledger WHERE receipt IS NULL ORDER BY rowid")
+      .all()
+      .map((row) => String(row.key));
+  }
+  return { ...state, get, put, pending, close: () => db.close() };
 }

@@ -76,6 +76,10 @@ async function clear(dir: string, output: string, previous: Progress) {
       rmSync(join(dir, name), { recursive: true, force: true });
   rmSync(output, { recursive: true, force: true });
 }
+export const localTime = new Intl.DateTimeFormat("en-GB", {
+  timeStyle: "medium",
+  hourCycle: "h23",
+});
 function describe(p: Point, recording: Recording) {
   const row = recording.batches.find((b) => b.batchId === p.batchId);
   const attempt = row?.attempts[p.attempt - 1];
@@ -88,7 +92,7 @@ function describe(p: Point, recording: Recording) {
     await_gate: `recorded SonarQube: ${attempt?.gate?.status}`,
     merge: "local squash merge",
   };
-  return `${new Date().toISOString().slice(11, 19)} ${p.step.padEnd(13)} ${p.batchId}  attempt ${p.attempt}  ${details[p.step] ?? ""}`.trimEnd();
+  return `${localTime.format()} ${p.step.padEnd(13)} ${p.batchId}  attempt ${p.attempt}  ${details[p.step] ?? ""}`.trimEnd();
 }
 export async function track(dir: string, output: string, recording: Recording, fresh: boolean) {
   const file = join(dir, "plug.json"),
@@ -131,6 +135,8 @@ export async function track(dir: string, output: string, recording: Recording, f
       if (step === "annotate") progress.starts = starts(state).length;
       progress.current = p;
       save();
+      const last = progress.finished.at(-1);
+      if (last && last.batchId !== batchId) console.log("");
       console.log(describe(p, recording));
       if (process.env.JUDGE_WORKER && (step === "annotate" || step === "certify"))
         process.send?.(p);

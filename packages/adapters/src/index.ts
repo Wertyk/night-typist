@@ -3,6 +3,7 @@ export * from "./doctor.ts";
 export * from "./failures.ts";
 export * from "./git-workbench/index.ts";
 export * from "./github-forge/index.ts";
+export { removeTemporary, sweepTemporary } from "./housekeeping.ts";
 export * from "./journal/index.ts";
 export * from "./recording.ts";
 export * from "./sonar-gate/index.ts";

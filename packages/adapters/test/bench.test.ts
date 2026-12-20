@@ -1,8 +1,10 @@
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import fs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as wait } from "node:timers/promises";
 import { expect, it, onTestFinished, vi } from "vitest";
 import {
   checkWitness,
@@ -140,6 +142,89 @@ it("never kills an unrelated PID and escalates for a matching process ignoring T
   await stopTypist(dir, tree);
   expect(await exited).toEqual([null, "SIGKILL"]);
 }, 15000);
+it("stops the writer in the Typist's group even when the leader exits on TERM", async () => {
+  const state = temp();
+  const tree = { path: join(state, "owned-tree") };
+  mkdirSync(tree.path);
+  const file = join(tree.path, "writing");
+  const child = spawn(
+    process.execPath,
+    [
+      "-e",
+      `
+    const writer=require('node:child_process').spawn(process.execPath,['-e',
+      "process.on('SIGTERM',()=>{});setInterval(()=>require('node:fs').appendFileSync(process.argv[1],'.'),15);setTimeout(()=>process.exit(),6000);console.log('ready')", process.argv[1]+'/writing'], {stdio:'inherit'});
+    `,
+      tree.path,
+    ],
+    { detached: true, env: { PATH: process.env.PATH } },
+  );
+  await once(child.stdout, "data");
+  await vi.waitFor(() => expect(existsSync(file)).toBe(true));
+  writeFileSync(pidFile(state, tree), String(child.pid));
+  await stopTypist(state, tree);
+  const before = readFileSync(file, "utf8");
+  await wait(120);
+  expect(readFileSync(file, "utf8")).toBe(before);
+}, 10000);
+it("reaps a writing child after a successful Tirion exit and removes its home", async () => {
+  const { state, tree } = await repo();
+  vi.stubEnv("PATH", `${state}:${process.env.PATH}`);
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
+  const trace = join(state, "heartbeat");
+  writeFileSync(
+    join(state, "tirion"),
+    `#!/bin/sh
+"${process.execPath}" -e 'const fs=require("node:fs"), home=process.env.HOME;
+setInterval(()=>{fs.mkdirSync(home,{recursive:true});fs.appendFileSync(home+"/busy",".");fs.appendFileSync(process.argv[1],".")},10);
+setTimeout(()=>process.exit(),5000)' '${trace}' </dev/null >/dev/null 2>&1 &
+while [ ! -s '${trace}' ]; do sleep 0.02; done
+echo '{"outcome":{"status":"completed"}}'`,
+    { mode: 0o755 },
+  );
+  expect(await tirionTypist(state).run("type", tree)).toMatchObject({ kind: "complete" });
+  const before = readFileSync(trace, "utf8");
+  await wait(120);
+  expect(readFileSync(trace, "utf8")).toBe(before);
+  expect((await fs.readdir(state)).some((n) => n.startsWith("home-"))).toBe(false);
+}, 10000);
+it("retries a busy home, then journals deferred cleanup without losing the completed result", async () => {
+  const { state, tree } = await repo();
+  const journal = fileJournal(join(state, "out"));
+  vi.stubEnv("PATH", `${state}:${process.env.PATH}`);
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+  writeFileSync(
+    join(state, "tirion"),
+    `#!/bin/sh\necho '{"outcome":{"status":"completed"},"usage":{"total_tokens":42}}'`,
+    { mode: 0o755 },
+  );
+  const remove = fs.rm;
+  let tries = 0;
+  vi.spyOn(fs, "rm").mockImplementation(async (path, options) => {
+    if (String(path).startsWith(join(state, "home-"))) {
+      tries++;
+      throw Object.assign(new Error("still writing"), { code: "ENOTEMPTY" });
+    }
+    return remove(path, options);
+  });
+  expect(await tirionTypist(state, undefined, journal).run("type", tree)).toMatchObject({
+    kind: "complete",
+    tokensUsed: 42,
+  });
+  expect(tries).toBeGreaterThan(1);
+  expect(await journal.list()).toMatchObject([
+    {
+      step: "cleanup",
+      outcome: "deferred",
+      evidence: { detail: expect.stringMatching(/home-.*ENOTEMPTY/) },
+    },
+  ]);
+}, 10000);
 it("charges only uncached input and output from Tirion's recorded turn, never the session", () => {
   // run1.json from night-typist-spike, stripped of text, identifiers and request details.
   const recording = readFileSync(join(import.meta.dirname, "tirion-run1.json"), "utf8");

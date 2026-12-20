@@ -1,8 +1,9 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, onTestFinished, vi } from "vitest";
 import {
+  fileJournal,
   git,
   gitWorkbench,
   Misconfiguration,
@@ -110,6 +111,61 @@ it("fetches a moved base, and recovers a partial checkout or a drain before comm
   expect(bench.entries()).toHaveLength(0);
   await bench.cleanupAll();
 });
+it("waits for Git and uv locks without deleting them or spending the verifier's evidence retry", async () => {
+  const state = temp();
+  const lock = join(state, "index.lock");
+  writeFileSync(lock, "owned");
+  const run = vi.spyOn(processAdapter, "command");
+  const success = { code: 0, stderr: "", stdout: "ready" };
+  run
+    .mockResolvedValueOnce({
+      ...failure,
+      stderr: `fatal: Unable to create '${lock}': File exists.`,
+    })
+    .mockResolvedValueOnce(success);
+  expect(await git(state, "add", "-A")).toBe("ready");
+  run
+    .mockResolvedValueOnce({ ...failure, stderr: "error: Failed to acquire lock at .venv/.lock" })
+    .mockResolvedValueOnce({
+      ...failure,
+      stderr: "error: Failed to remove temporary directory: Directory not empty (os error 66)",
+    })
+    .mockResolvedValueOnce(failure)
+    .mockResolvedValueOnce({
+      ...success,
+      stdout: JSON.stringify({ schema_version: 1, sha: "base", files: [] }),
+    });
+  expect(
+    await witnessCli({ repo: state, tests: "tests", minPython: "3.7", files: "*.py" }).survey(),
+  ).toEqual({ sha: "base", files: [] });
+  expect(run.mock.calls.at(-1)?.[1]).toContain("--frozen");
+  expect(readFileSync(lock, "utf8")).toBe("owned");
+});
+it("classifies a missing object after a successful fetch and defers a busy worktree", async () => {
+  const state = temp(),
+    origin = join(state, "source");
+  mkdirSync(origin);
+  await git(origin, "init", "-b", "main");
+  writeFileSync(join(origin, "x"), "base");
+  const base = await commit(origin);
+  const journal = fileJournal(join(state, "out"));
+  const bench = await gitWorkbench(state, origin, "main", "x@y", "", journal);
+  expect(await bench.mergeTree(base, "f".repeat(40))).toBeNull();
+  const batch = { batchId: "sample-abcd1234", file: "x", functions: [] };
+  const tree = await bench.create(base, batch, 1);
+  const run = processAdapter.command;
+  const busy = vi
+    .spyOn(processAdapter, "command")
+    .mockImplementation(async (...args) =>
+      args[1][1] === "remove" ? { ...failure, stderr: "Directory not empty" } : run(...args),
+    );
+  await bench.cleanup(tree);
+  expect(await journal.list()).toMatchObject([{ step: "cleanup", outcome: "deferred" }]);
+  expect(await bench.findAttempt({ ...batch, attempt: 1 })).toBeNull();
+  busy.mockRestore();
+  await gitWorkbench(state, origin, "main", "x@y", "", journal);
+  expect(existsSync(tree.path)).toBe(false);
+}, 10000);
 it("fails closed for malformed PIDs and tolerates a process exiting between inspection and SIGTERM", async () => {
   const state = temp();
   const tree = { path: join(state, "ours") };

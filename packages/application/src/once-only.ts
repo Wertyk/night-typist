@@ -9,7 +9,7 @@ export type LookupResult<T> =
 
 export type OnceOnlyOptions<T> = {
   /** Ask the outside world whether the action already happened; unknown means "stop". */
-  readonly lookup: () => Promise<LookupResult<T>>;
+  readonly lookup: (pending: boolean) => Promise<LookupResult<T>>;
   /** Perform the action and return its receipt. */
   readonly act: () => Promise<T>;
 };
@@ -36,7 +36,7 @@ export function onceOnly(ledger: EffectLedger) {
       return { ok: true, value: { receipt: recorded.receipt as T, repeated: true } };
     }
 
-    const outside = await options.lookup();
+    const outside = await options.lookup(!!recorded?.intent);
     if (outside.kind === "blocked") return { ok: false, error: outside.error };
     if (outside.kind === "unknown") {
       return { ok: false, error: { code: "cannot_lookup", message: `Cannot check ${key}` } };

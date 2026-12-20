@@ -11,7 +11,7 @@ import {
   readRecording,
 } from "@night-typist/adapters";
 import { shiftEvent } from "./crew.ts";
-import { observe, track } from "./judge-evidence.ts";
+import { localTime, observe, track } from "./judge-evidence.ts";
 import { audit, expected, key, type Point, schedule } from "./judge-proof.ts";
 import { start } from "./night.ts";
 
@@ -74,7 +74,10 @@ async function auto(root: string, data: Recording, n: number, seed: number) {
     `Automatic SIGKILL × ${n}, seed ${seed}. Repeat: pnpm judge:plug --auto ${n} --seed ${seed}`,
   );
   const plan = schedule(data.batches, n, seed);
-  for (const [i, cut] of plan.entries()) await childRun(root, i === 0, cut);
+  for (const [i, cut] of plan.entries()) {
+    console.log(`Cut ${i + 1}/${n}: ${cut.step} (${cut.batchId}, attempt ${cut.attempt})`);
+    await childRun(root, i === 0, cut);
+  }
   return childRun(root, false);
 }
 async function play(root: string, recordings: string, data: Recording, fresh: boolean) {
@@ -114,6 +117,7 @@ export async function judge(args: string[], root = process.cwd()) {
   const seed = values.seed === undefined ? randomInt(2 ** 32) : integer(values.seed, 0);
   if (!n && values.seed !== undefined) throw new Error("Use --seed with --auto");
   console.log(banner.join("\n"));
+  console.log(`Local time: ${localTime.resolvedOptions().timeZone}`);
   if (!n)
     console.log(
       `Pull the plug: Ctrl+C in this window or kill -9 ${process.pid} from another. No cleanup. Restart with pnpm judge:plug.`,

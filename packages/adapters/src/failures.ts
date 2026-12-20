@@ -5,8 +5,19 @@ export class Outage extends Error {
     this.retryAfterMs = retryAfterMs;
   }
 }
+/** A write may have succeeded. Confirm it before doing anything else. */
+export class Ambiguous extends Outage {
+  override readonly name = "Ambiguous";
+}
 export class Misconfiguration extends Error {}
 export class Unexpected extends Error {}
+export class HttpFailure extends Unexpected {
+  readonly status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
 
 export function outagePause(run: number, error: Outage) {
   return Math.min(300000, Math.max(5000 * 2 ** run, error.retryAfterMs));
@@ -28,6 +39,8 @@ export async function requestJson(
   init: RequestInit = {},
   allowMissing = false,
 ): Promise<unknown> {
+  const write = init.method === "POST" || init.method === "PUT";
+  const ConnectionError = write ? Ambiguous : Outage;
   try {
     const response = await fetch(url, { signal: AbortSignal.timeout(30000), ...init });
     if (response.ok) return await response.json();
@@ -36,18 +49,21 @@ export async function requestJson(
     if (status === 404 && allowMissing) return null;
     const message = `${service}: HTTP ${status}`;
     const retry = limited(headers);
-    if (status >= 500 || status === 429 || status === 408 || (status === 403 && retry !== null))
-      throw new Outage(message, retry ?? 0);
+    if (status >= 500 || status === 408) throw new ConnectionError(message, retry ?? 0);
+    if (status === 429 || (status === 403 && retry !== null)) throw new Outage(message, retry ?? 0);
     if ([401, 403, 404].includes(status))
       throw new Misconfiguration(`${message}. Check the project, credentials and permissions.`);
-    throw new Unexpected(message);
+    throw new HttpFailure(message, status);
   } catch (error) {
     if (
       error instanceof TypeError ||
       (error instanceof Error && ["TimeoutError", "AbortError"].includes(error.name))
     )
-      throw new Outage(`${service}: connection failed or timed out`);
-    if (error instanceof SyntaxError) throw new Unexpected(`${service}: invalid JSON`);
+      throw new ConnectionError(`${service}: connection failed or timed out`);
+    if (error instanceof SyntaxError) {
+      const Invalid = write ? Ambiguous : Unexpected;
+      throw new Invalid(`${service}: invalid JSON`);
+    }
     throw error;
   }
 }

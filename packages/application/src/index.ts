@@ -10,6 +10,7 @@ export type { JudgeBatchDeps, JudgeBatchValue } from "./judge-batch.ts";
 export { assessAnnotation, judgeBatch } from "./judge-batch.ts";
 export type { MergeBatchDeps, MergeBatchValue } from "./merge-batch.ts";
 export { mergeBatch } from "./merge-batch.ts";
+export { recheckMerge, unsafeMerge } from "./merge-evidence.ts";
 export type { LookupResult, OnceOnlyOptions, OnceOnlyResult } from "./once-only.ts";
 export { onceOnly } from "./once-only.ts";
 export type { ParkBatchDeps, ParkBatchValue } from "./park-batch.ts";
@@ -47,6 +48,7 @@ export type {
 } from "./ports.ts";
 export type { PublishBatchDeps, PublishBatchValue } from "./publish-batch.ts";
 export { publishBatch } from "./publish-batch.ts";
+export { reconcilePastIntent } from "./recover-intent.ts";
 export { renderReport } from "./report-markdown.ts";
 export type { Failure, Result } from "./result.ts";
 export { failure, success } from "./result.ts";

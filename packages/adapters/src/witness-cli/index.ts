@@ -4,6 +4,7 @@ import type { Surveyor, WitnessBench } from "@night-typist/application";
 import { z } from "zod";
 import { Misconfiguration } from "../failures.ts";
 import { git } from "../git-workbench/index.ts";
+import { whileLocked } from "../housekeeping.ts";
 import { command } from "../process.ts";
 
 const fn = z.object({ qualname: z.string(), line: z.number(), annotated: z.boolean() });
@@ -69,9 +70,12 @@ export function witnessCli(options: Options): Surveyor & WitnessBench {
       ? []
       : (options.pythonPath ?? []),
   );
-  const prefix = ["run", "--project", options.witnessProject ?? "witness"];
+  const prefix = ["run", "--frozen", "--project", options.witnessProject ?? "witness"];
   async function run(args: string[]) {
-    return command("uv", [...prefix, "witness", ...args], process.cwd(), {}, 1_800_000);
+    return whileLocked(
+      () => command("uv", [...prefix, "witness", ...args], process.cwd(), {}, 1_800_000),
+      /directory not empty|resource busy|ENOTEMPTY|EBUSY/i,
+    );
   }
   async function invoke<T>(args: string[], decode: (text: string, code: number) => T) {
     for (let i = 0; i < 2; i++) {

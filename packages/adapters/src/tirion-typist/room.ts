@@ -17,7 +17,6 @@ function quote(text: string) {
   return `'${escaped}'`;
 }
 export async function room(state: string, path: string, options: RoomOptions) {
-  const home = mkdtempSync(join(state, "home-"));
   const hooks = join(state, "deny-hooks.json");
   const command = `/bin/sh ${quote(join(root, "bin/deny-hook.sh"))}`;
   writeJson(hooks, {
@@ -43,6 +42,7 @@ export async function room(state: string, path: string, options: RoomOptions) {
   ];
   const launcher = `#!/bin/sh\nset -eu\nexec /bin/sh ${quote(join(root, "bin/check-hints.sh"))} ${quote(bin)} "$1" ${args.map(quote).join(" ")}\n`;
   writeFileSync(join(dir, "check"), launcher, { mode: 0o700 });
+  const home = mkdtempSync(join(state, "home-"));
   return {
     hooks,
     home,

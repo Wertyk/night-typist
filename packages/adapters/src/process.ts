@@ -5,6 +5,7 @@ export function childEnv() {
   return {
     PATH: process.env.PATH ?? "/usr/bin:/bin",
     HOME: process.env.HOME ?? "",
+    ...(process.env.TMPDIR ? { TMPDIR: process.env.TMPDIR } : {}),
     LANG: "en_US.UTF-8",
   };
 }

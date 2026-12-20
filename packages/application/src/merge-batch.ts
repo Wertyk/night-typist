@@ -1,5 +1,6 @@
 import { effectKey, mayMerge, retryOrHuman, transition } from "@night-typist/domain";
 import { current, illegal, replay, saveStep } from "./batch-step.ts";
+import { inspectMerge, mergeReceipt, reportMerge } from "./merge-evidence.ts";
 import { type LookupResult, onceOnly } from "./once-only.ts";
 import type {
   AttemptRef,
@@ -11,6 +12,8 @@ import type {
   MergeResult,
   PullRequest,
   StoredBatch,
+  WitnessBench,
+  Workbench,
 } from "./ports.ts";
 import { withPullRequest } from "./pull-request.ts";
 import { failure, type Result, success } from "./result.ts";
@@ -20,16 +23,19 @@ export type MergeBatchDeps = {
   readonly forge: Forge;
   readonly ledger: EffectLedger;
   readonly journal: Journal;
+  readonly workbench: Workbench;
+  readonly witness: WitnessBench;
 };
 
 export type MergeBatchValue = MergeResult & { readonly batch: StoredBatch };
 
 async function lookupMerge(
-  forge: Forge,
-  batchId: string,
+  deps: MergeBatchDeps,
+  batch: StoredBatch,
   pr: PullRequest,
+  pending: boolean,
 ): Promise<LookupResult<PullRequest>> {
-  const found = await forge.findPullRequest(`nt/${batchId}`);
+  const found = await deps.forge.findPullRequest(`nt/${batch.batchId}`, pending ? pr : undefined);
   if (found?.number !== pr.number) return { kind: "unknown" };
   // Our own merge moves the base. Recover its receipt before testing the base.
   if (found.state === "merged") return { kind: "happened", receipt: found };
@@ -66,7 +72,24 @@ function mergeResult(confirmed: PullRequest | BaseMoved, attempt: number): Merge
   if (confirmed.state === "closed") {
     return { receipt: null, decision: { kind: "human", reason: "pull_request_closed" } };
   }
-  return { receipt: confirmed.mergeReceipt ?? "already merged", decision: { kind: "merge" } };
+  return mergeReceipt(confirmed);
+}
+
+async function tryMerge(
+  deps: MergeBatchDeps,
+  batch: StoredBatch,
+  pr: PullRequest,
+  baseSha: string,
+): Promise<Result<PullRequest | BaseMoved>> {
+  const key = effectKey({ batchId: batch.batchId, sha: pr.headSha, action: "merge" });
+  if (!key.ok) return key;
+  const merged = await onceOnly(deps.ledger)<PullRequest | BaseMoved>(key.value, {
+    lookup: (pending) => lookupMerge(deps, batch, pr, pending),
+    // Persist the outside receipt before any fallible post-merge fetch.
+    act: () => mergeAtBase(deps.forge, pr, baseSha),
+  });
+  if (merged.ok) return success(merged.value.receipt);
+  return merged.error.code === "closed" ? success({ ...pr, state: "closed" }) : merged;
 }
 
 export async function mergeBatch(
@@ -86,15 +109,13 @@ export async function mergeBatch(
   if (headSha !== pr.headSha || headSha !== certificate.headSha || !mayMerge(certificate, gate)) {
     return failure("not_mergeable", `Batch ${ref.batchId} is not safe to merge`);
   }
-  const key = effectKey({ batchId: ref.batchId, sha: headSha, action: "merge" });
-  if (!key.ok) return key;
-  const merged = await onceOnly(deps.ledger)<PullRequest | BaseMoved>(key.value, {
-    lookup: () => lookupMerge(deps.forge, ref.batchId, pr),
-    act: () => mergeAtBase(deps.forge, pr, certificate.baseSha),
-  });
-
-  if (!merged.ok && merged.error.code !== "closed") return merged;
-  const confirmed = merged.ok ? merged.value.receipt : { ...pr, state: "closed" as const };
+  const result = await tryMerge(deps, batch, pr, certificate.baseSha);
+  if (!result.ok) return result;
+  let confirmed = result.value;
+  if (confirmed.state === "merged") {
+    confirmed = await inspectMerge(deps, batch, confirmed);
+    await reportMerge(deps.journal, batch, confirmed);
+  }
   const updated = confirmed.state === "base_moved" ? batch : withPullRequest(batch, confirmed);
   const merge = mergeResult(confirmed, attempt.number);
 
@@ -105,7 +126,7 @@ export async function mergeBatch(
     { ...attempt, merge },
     "merge",
     outcome,
-    { pullRequest: pr.url, headSha },
+    { pullRequest: pr.url, headSha, tree: merge.tree ?? "" },
   );
   return success({ batch: saved, ...merge });
 }

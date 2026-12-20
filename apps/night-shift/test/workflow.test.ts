@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { scriptedModel } from "@future-agi/omega-core/testing";
 import {
+  git,
   githubForge,
   Misconfiguration,
   Outage,
@@ -177,6 +178,129 @@ it.each(["misconfigured", "shift_end", "interrupted"])(
     expect((await batch()).state).toBe("planned");
   },
 );
+it("recognizes the unexpected park from a pre-update night without reopening ordinary parks", async () => {
+  const { c, active, batch } = await setup();
+  const op = actions(c, active);
+  await op.claim();
+  const reason = "ENOTEMPTY, Directory not empty: '[repo]/.local/night/target/home-KgqANM'";
+  await c.journal.append({
+    type: "error",
+    step: "unexpected",
+    batch: active.batchId,
+    attempt: 1,
+    outcome: reason,
+    evidence: { batch: active.batchId },
+  });
+  active.reason = reason;
+  await op.park();
+  for (const other of (await c.store.list()).slice(1))
+    await c.store.save({ ...other, state: "parked", note: reason });
+  const progress = { tokens: 0, tokenBudget: 100, completed: 0, common: c.store };
+  const report = await runTarget(c, progress);
+  expect(report.wentWrong.map((e) => e.text)).toContain(reason);
+  expect((await batch()).state).toBe("merged");
+  expect(report.numbers).toMatchObject({ attempts: 1, merged: 1, parked: 3 });
+}, 15000);
+it("gives an unexpected crew park one last turn after ordinary work without repeating publication", async () => {
+  const { c, active, batch } = await setup();
+  const progress = { tokens: 0, tokenBudget: 100, completed: 0, common: c.store };
+  // Keep the base fixed: a genuinely moved base would require a fresh attempt.
+  const file = join(c.state, "answers.json");
+  const answers = JSON.parse(readFileSync(file, "utf8"));
+  answers[1].verdicts = ["needs_human"];
+  writeJson(file, answers);
+  vi.spyOn(c.qualityGate, "gate").mockRejectedValueOnce(new Error("crew lost its place"));
+  const initial = await runTarget({ ...c, limit: 1 }, progress);
+  expect(initial.endReason).toBe("max_batches");
+  expect((await batch()).state).toBe("parked");
+  const restarted = await createCrew(c, c.store);
+  const expired = await runTarget({ ...restarted, end: 1 }, progress);
+  expect(expired.endReason).toBe("shift_end");
+  expect((await batch()).state).toBe("parked");
+  const report = await runTarget(restarted, progress);
+  expect(report.numbers).toMatchObject({ merged: 1, parked: 3, attempts: 6, tokensUsed: 61 });
+  expect(report.wentWrong.map((e) => e.text)).toContain("crew lost its place");
+  const records = (await c.journal.list()).filter((e) => e.step === "record");
+  expect(records).toHaveLength(5);
+  expect(records[0]).toMatchObject({ batch: active.batchId, outcome: "parked" });
+  expect(records.at(-1)).toMatchObject({ batch: active.batchId, outcome: "merged" });
+  const effects = readJson<Record<string, string[]>>(join(c.state, "effects.json"));
+  for (const key of ["pushes", "opens", "merges"])
+    expect(effects[key]?.filter((name) => name === `nt/${active.batchId}`)).toHaveLength(1);
+}, 30000);
+it.each(["facts", "typist"])(
+  "retries a persistent unexpected %s failure just once, even across restarts",
+  async (step) => {
+    const { c, batch } = await setup();
+    const progress = { tokens: 0, tokenBudget: 100, completed: 0, common: c.store };
+    for (const other of (await c.store.list()).slice(1))
+      await c.store.save({ ...other, state: "parked", note: "human" });
+    const error = new Error("crew broke");
+    const call =
+      step === "facts"
+        ? vi.spyOn(c.workbench, "refresh").mockRejectedValue(error)
+        : vi.spyOn(c.typist, "run").mockRejectedValue(error);
+    await runTarget(c, progress);
+    await runTarget(c, progress);
+    expect(call).toHaveBeenCalledTimes(2);
+    expect((await batch()).state).toBe("parked");
+    expect((await c.journal.list()).filter((e) => e.step === "unexpected")).toHaveLength(2);
+  },
+  15000,
+);
+it("recovers an annotated attempt on the last turn without losing the tree or charging twice", async () => {
+  const { c, batch } = await setup();
+  const progress = { tokens: 0, tokenBudget: 100, completed: 0, common: c.store };
+  for (const other of (await c.store.list()).slice(1))
+    await c.store.save({ ...other, state: "parked", note: "human" });
+  vi.spyOn(c.witness, "certify").mockRejectedValueOnce(new Error("crew interrupted"));
+  expect((await runTarget({ ...c, limit: 1 }, progress)).endReason).toBe("max_batches");
+  expect((await runTarget(c, { ...progress, tokenBudget: 10 })).endReason).toBe("token_budget");
+  const restarted = await createCrew(c, c.store);
+  const typist = vi.spyOn(restarted.typist, "run");
+  const report = await runTarget(restarted, progress);
+  expect((await batch()).state).toBe("merged");
+  expect(typist).not.toHaveBeenCalled();
+  expect(report.numbers).toMatchObject({ attempts: 1, tokensUsed: 10 });
+}, 15000);
+it.each(["push", "openPullRequest", "merge"] as const)(
+  "keeps a failed %s intent recoverable on the last turn",
+  async (action) => {
+    const { c, batch } = await setup();
+    for (const other of (await c.store.list()).slice(1))
+      await c.store.save({ ...other, state: "parked", note: "human" });
+    const write = vi.spyOn(c.forge, action).mockRejectedValueOnce(new Error("crew lost write"));
+    const run = vi.spyOn(c.typist, "run");
+    const report = await runTarget(c, {
+      tokens: 0,
+      tokenBudget: 100,
+      completed: 0,
+      common: c.store,
+    });
+    expect(report.wentWrong.map((e) => e.text)).toEqual(["crew lost write"]);
+    expect((await batch()).state).toBe("merged");
+    expect(c.store.pending()).toEqual([]);
+    expect(run).toHaveBeenCalledOnce();
+    expect(write).toHaveBeenCalledTimes(2);
+  },
+  15000,
+);
+it("does not begin a new batch if checking another merge used up the time left", async () => {
+  const { c, active, batch, checkpoint } = await setup();
+  const probe = vi.spyOn(c.workbench, "mergeTree").mockResolvedValueOnce(null);
+  await workflowRun(c, active);
+  expect((await batch()).pullRequest?.tree).toBe("unverified");
+  c.store.put("active", null);
+  rmSync(checkpoint);
+  probe.mockImplementationOnce(async () => {
+    vi.spyOn(Date, "now").mockReturnValue(c.end + 1);
+    return { same: true };
+  });
+  const next = vi.spyOn(c.typist, "run");
+  const data = await runTarget(c, { tokens: 0, tokenBudget: 100, completed: 0, common: c.store });
+  expect(data.endReason).toBe("shift_end");
+  expect(next).not.toHaveBeenCalled();
+}, 15000);
 it("does not retry unavailable responses after the deadline", async () => {
   const { c, active } = await setup();
   const op = actions({ ...c, end: Date.now() - 1 }, active);
@@ -347,6 +471,16 @@ it("replays every outside step through a server outage, even after push, open an
     Array(7).fill(["started", "ended"]).flat(),
   );
 }, 15000);
+it("clears abandoned homes and clone staging areas on restart without touching unrelated data", async () => {
+  const { c } = await setup();
+  const paths = ["home-KgqANM", "cloning", "remote.tmp", "seed", "home-not-ours", "other"];
+  for (const name of paths) mkdirSync(join(c.state, name));
+  await createCrew(c, c.store);
+  expect(paths.filter((name) => existsSync(join(c.state, name)))).toEqual([
+    "home-not-ours",
+    "other",
+  ]);
+});
 it("creates the live services without enabling local crash hooks or reusing a recording's shift id", async () => {
   const { c } = await setup();
   vi.stubEnv("GITHUB_TOKEN", "sentinel");
@@ -629,6 +763,297 @@ it("displays test and issue facts and honors a reviewer question on no change", 
   expect(await c.journal.list()).toContainEqual(
     expect.objectContaining({ step: "dispatch", outcome: "fallback" }),
   );
+}, 15000);
+it("replays a completed Omega tool from its journal when the checkpoint lags", async () => {
+  const { c, active, control, checkpoint, batch } = await setup();
+  let prior: unknown;
+  const inject = (p: string) => {
+    if (p === "annotate:before") prior = readJson(checkpoint);
+    if (p === "annotate:after") control.abort();
+  };
+  expect(await workflowRun({ ...c, inject }, active)).toBe(false);
+  writeJson(checkpoint, prior);
+  const resumed = vi.fn();
+  expect(
+    await workflowRun({ ...c, signal: new AbortController().signal, inject: resumed }, active),
+  ).toBe(true);
+  expect(resumed).not.toHaveBeenCalledWith("annotate:before");
+  expect((await batch()).state).toBe("merged");
+  expect((await c.journal.list()).filter((e) => e.step === "typist")).toHaveLength(1);
+}, 15000);
+it.each(["certified", "rejected", "needs_human", "error"] as const)(
+  "advance: verifies the actual merge against its parent and stops only the unsafe library (%s)",
+  async (verdict) => {
+    const { c, batch } = await setup();
+    const progress = { tokens: 0, tokenBudget: 100, completed: 0, common: c.store };
+    const remote = join(c.state, "remote.git");
+    let receipt = "",
+      parent = "";
+    vi.spyOn(c.forge, "merge").mockImplementationOnce(async (_pr, head, base) => {
+      const commit = (tree: string, p: string) =>
+        git(
+          remote,
+          "-c",
+          "user.name=test",
+          "-c",
+          "user.email=x@y",
+          "commit-tree",
+          tree,
+          "-p",
+          p,
+          "-m",
+          "parallel change",
+        );
+      const tree = await git(remote, "rev-parse", `${base}^{tree}`);
+      parent = await commit(tree, base);
+      receipt = await commit(tree, parent);
+      await git(remote, "update-ref", "refs/heads/master", receipt, base);
+      expect(await git(remote, "rev-parse", `${head}^{tree}`)).not.toBe(tree);
+      return receipt;
+    });
+    const certify = c.witness.certify;
+    const audit = vi
+      .spyOn(c.witness, "certify")
+      .mockImplementationOnce(certify)
+      .mockImplementationOnce(async (tree, file, headSha) => {
+        expect(await git(tree.path, "rev-parse", `${headSha}^`)).toBe(parent);
+        expect(await git(tree.path, "rev-parse", "HEAD")).toBe(headSha);
+        const cert = (await batch()).attempts[0]?.certificate;
+        if (!cert || verdict === "error") throw new WitnessError();
+        return { ...cert, headSha, baseSha: parent, file, verdict };
+      });
+    const report = await runTarget({ ...c, limit: 2 }, progress);
+    expect(audit.mock.calls[1]?.[2]).toBe(receipt);
+    expect((await batch()).state).toBe("merged");
+    expect(report.wentWrong).toContainEqual(
+      expect.objectContaining({
+        text: "merged_on_moved_base",
+        evidence: expect.objectContaining({ merge: receipt, parent }),
+      }),
+    );
+    expect(report.numbers.merged).toBe(verdict === "certified" ? 2 : 1);
+    if (verdict !== "certified") {
+      expect(JSON.stringify(report.wentWrong)).toMatch(/stopped/i);
+      expect((await runTarget(c, progress)).numbers.merged).toBe(1);
+      expect((await c.store.list())[1]?.state).toBe("planned");
+    }
+  },
+  20000,
+);
+it("reconciles all old intents, including a merge parked by an earlier release, without a new action", async () => {
+  const { c, active, batch } = await setup();
+  const op = actions(c, active);
+  await op.claim();
+  await op.annotate();
+  await op.certify();
+  await op.publish();
+  await op.await_gate();
+  await op.judge_gate();
+  const published = await batch();
+  const pr = published.pullRequest;
+  if (!pr) throw new Error();
+  await c.forge.merge(pr, pr.headSha, pr.baseSha);
+  const prefix = `nt/${active.batchId}@${pr.headSha.slice(0, 12)}`;
+  await c.store.recordIntent(`${prefix}/merge`);
+  await c.store.recordIntent(`${prefix}/reopen_pr`);
+  await c.store.save({ ...published, state: "parked", note: "bad reply" });
+  const merge = vi.spyOn(c.forge, "merge");
+  const report = await runTarget(
+    { ...c, end: 1 },
+    { tokens: 0, tokenBudget: 1, completed: 0, common: c.store },
+  );
+  expect(report.numbers).toMatchObject({ merged: 1, parked: 0 });
+  expect(c.store.pending()).toEqual([]);
+  expect(merge).not.toHaveBeenCalled();
+  expect((await batch()).pullRequest).toMatchObject({ tree: "certified" });
+}, 15000);
+it("retries a dropped fetch after a squash merge without another PUT or lookup", async () => {
+  const { c, active, batch } = await setup();
+  const remote = join(c.state, "remote.git");
+  const shim = join(c.state, "git");
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
+  const put = vi.spyOn(c.forge, "merge").mockImplementation(async (_pr, head, base) => {
+    const tree = await git(remote, "rev-parse", `${head}^{tree}`);
+    const sha = await git(
+      remote,
+      "-c",
+      "user.name=test",
+      "-c",
+      "user.email=x@y",
+      "commit-tree",
+      tree,
+      "-p",
+      base,
+      "-m",
+      "squash",
+    );
+    await git(remote, "update-ref", `refs/heads/${c.config.base}`, sha, base);
+    writeFileSync(
+      shim,
+      `#!/bin/sh
+if [ "$1" = fetch ]; then mv "$0" "$0.used"; echo 'connection reset by peer' >&2; exit 128; fi
+PATH="\${PATH#*:}" exec git "$@"`,
+      { mode: 0o755 },
+    );
+    vi.stubEnv("PATH", `${c.state}:${process.env.PATH}`);
+    vi.spyOn(c.forge, "findPullRequest").mockRejectedValue(new Error("unexpected lookup"));
+    return sha;
+  });
+  expect(await workflowRun(c, active)).toBe(true);
+  expect(existsSync(`${shim}.used`)).toBe(true);
+  expect(put).toHaveBeenCalledOnce();
+  expect((await batch()).attempts[0]?.merge).toMatchObject({ tree: "certified" });
+  expect((await c.journal.list()).filter((e) => e.step === "outage")).toMatchObject([
+    { outcome: "started", evidence: { step: "merge" } },
+    { outcome: "ended" },
+  ]);
+}, 15000);
+it("rechecks an unreadable merge before more work, at library end and on expired restart", async () => {
+  const { c, active, batch } = await setup();
+  const progress = { tokens: 0, tokenBudget: 100, completed: 0, common: c.store };
+  const compare = c.workbench.mergeTree;
+  const seen: string[] = [];
+  const probe = vi.spyOn(c.workbench, "mergeTree").mockImplementation(async (head, sha) => {
+    seen.push(head);
+    return head === seen[0] ? null : compare(head, sha);
+  });
+  const put = vi.spyOn(c.forge, "merge");
+  const report = await runTarget({ ...c, limit: 2 }, progress);
+  const first = (await batch()).attempts[0]?.headSha;
+  expect(report.numbers.merged).toBe(2);
+  expect(seen).toEqual([first, first, expect.not.stringMatching(`^${first}$`), first]);
+  expect((await batch()).pullRequest?.tree).toBe("unverified");
+  expect(report.wentWrong.filter((line) => line.text === "merge_tree_unverified")).toHaveLength(1);
+  expect(JSON.stringify(report.wentWrong)).not.toMatch(/stopped|certified against/i);
+  probe.mockRestore();
+  await runTarget({ ...c, end: 1 }, progress, "recover");
+  expect(put).toHaveBeenCalledTimes(2);
+  expect((await batch()).pullRequest?.tree).toBe("certified");
+  expect((await batch()).attempts[0]?.merge?.tree).toBe("certified");
+  expect(
+    (await c.store.lookup(`nt/${active.batchId}@${first?.slice(0, 12)}/merge`))?.receipt,
+  ).toMatchObject({ tree: "certified" });
+}, 15000);
+it("stops before the next batch if the second comparison finds an uncertified moved tree", async () => {
+  const { c, batch } = await setup();
+  vi.spyOn(c.workbench, "mergeTree")
+    .mockResolvedValueOnce(null)
+    .mockResolvedValueOnce({
+      same: false,
+      parent: "a".repeat(40),
+      worktree: { path: c.workbench.repo },
+    });
+  const report = await runTarget(c, { tokens: 0, tokenBudget: 100, completed: 0, common: c.store });
+  expect(report.endReason).toBe("library_stopped");
+  expect((await batch()).attempts[0]?.merge).toMatchObject({
+    tree: "moved",
+    verification: "witness_error",
+  });
+  expect(report.wentWrong.map((e) => e.text)).toContain("merged_on_moved_base");
+  expect((await c.store.list())[1]?.state).toBe("planned");
+}, 15000);
+it("gives a dropped recheck its bounded recovery window even at cutoff", async () => {
+  const now = vi.spyOn(Date, "now");
+  const { c, batch } = await setup();
+  const compare = vi
+    .spyOn(c.workbench, "mergeTree")
+    .mockImplementationOnce(async () => {
+      now.mockReturnValue(c.end + 1);
+      return null;
+    })
+    .mockRejectedValueOnce(new Outage("fetch timed out"));
+  const report = await runTarget(c, { tokens: 0, tokenBudget: 100, completed: 0, common: c.store });
+  expect(report.endReason).toBe("shift_end");
+  expect(compare).toHaveBeenCalledTimes(3);
+  expect((await batch()).pullRequest?.tree).toBe("certified");
+  expect(report.numbers.attempts).toBe(1);
+}, 15000);
+it("confirms equal trees in the ledger and the stored merge receipt", async () => {
+  const { c, active, batch } = await setup();
+  expect(await workflowRun(c, active)).toBe(true);
+  const attempt = (await batch()).attempts[0];
+  expect(attempt?.merge).toMatchObject({ tree: "certified" });
+  expect(
+    (await c.store.lookup(`nt/${active.batchId}@${attempt?.headSha?.slice(0, 12)}/merge`))?.receipt,
+  ).toMatchObject({ tree: "certified" });
+}, 15000);
+it.each(["push", "open_pr", "close_pr", "reopen_pr", "merge"])(
+  "rebuilds the missing active pointer for %s without repeating an effect",
+  async (action) => {
+    const { c, active, batch } = await setup();
+    const op = actions(c, active);
+    await op.claim();
+    await op.annotate();
+    await op.certify();
+    const record = c.ledger.recordOutcome;
+    const outcome = vi.spyOn(c.ledger, "recordOutcome").mockImplementation(async (key, value) => {
+      if (key.endsWith(`/${action}`)) throw new Error("cut before receipt");
+      await record(key, value);
+    });
+    if (action === "close_pr" || action === "reopen_pr")
+      vi.spyOn(c.qualityGate, "gate").mockResolvedValueOnce({ status: "blind", issues: [] });
+    const advance = async () => {
+      await op.publish();
+      await op.await_gate();
+      await op.judge_gate();
+      await op.merge();
+    };
+    await expect(advance()).rejects.toThrow("cut before receipt");
+    outcome.mockRestore();
+    expect(c.store.get("active")).toBeNull();
+    const report = await runTarget(
+      { ...c, end: 1 },
+      { tokens: 0, tokenBudget: 1, completed: 0, common: c.store },
+    );
+    expect(report.numbers.merged).toBe(1);
+    expect((await batch()).state).toBe("merged");
+    const effects = readJson<Record<string, string[]>>(join(c.state, "effects.json"));
+    for (const key of ["runs", "pushes", "opens", "merges"]) expect(effects[key]).toHaveLength(1);
+    expect(c.store.pending()).toEqual([]);
+  },
+  15000,
+);
+it("finishes an active unavailable attempt after expiry instead of replaying the pause forever", async () => {
+  const { c, active, batch } = await setup();
+  c.store.put("active", active);
+  const run = vi
+    .spyOn(c.typist, "run")
+    .mockResolvedValueOnce({ kind: "unavailable", tokensUsed: 1 });
+  const data = await runTarget(
+    { ...c, end: 1 },
+    { tokens: 0, tokenBudget: 1, completed: 0, common: c.store },
+  );
+  expect(data.endReason).toBe("shift_end");
+  expect(run).toHaveBeenCalledTimes(2);
+  expect((await batch()).state).toBe("merged");
+}, 15000);
+it("recovers an ambiguous write after the deadline rather than cancelling the step", async () => {
+  const now = vi.spyOn(Date, "now");
+  const { c, active, batch } = await setup();
+  const merge = c.forge.merge;
+  const put = vi.spyOn(c.forge, "merge").mockImplementationOnce(async (...args) => {
+    await merge(...args);
+    now.mockReturnValue(c.end + 1);
+    throw new Outage("connection closed");
+  });
+  const data = await runTarget(c, { tokens: 0, tokenBudget: 100, completed: 0, common: c.store });
+  expect(data.endReason).toBe("shift_end");
+  expect(put).toHaveBeenCalledOnce();
+  expect(await batch()).toMatchObject({ batchId: active.batchId, state: "merged" });
+  expect(c.store.pending()).toEqual([]);
+}, 15000);
+it("finishes a gate across the deadline and parks an expired wait as timeout", async () => {
+  const { c, batch } = await setup();
+  const gate = vi.spyOn(c.qualityGate, "gate").mockImplementation(async () => {
+    vi.spyOn(Date, "now").mockReturnValue(c.end + 1);
+    return { status: "blind", issues: [] };
+  });
+  const result = await runTarget(c, { tokens: 0, tokenBudget: 100, completed: 0, common: c.store });
+  expect(gate).toHaveBeenCalledOnce();
+  expect(result.endReason).toBe("shift_end");
+  expect(await batch()).toMatchObject({ state: "parked", note: "Quality gate timed out" });
 }, 15000);
 it("reuses the PR on moved base and passes through the diff and raw reasons on a fresh claim", async () => {
   const { c, active, batch } = await setup();

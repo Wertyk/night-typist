@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import {
@@ -8,12 +8,14 @@ import {
 } from "@future-agi/omega-core";
 import {
   type CodeTypist,
+  type Journal,
   type TypistResult,
   tokenSpend,
   type Worktree,
 } from "@night-typist/application";
 import { z } from "zod";
 import { Misconfiguration, Outage } from "../failures.ts";
+import { housekeeping, removeTemporary } from "../housekeeping.ts";
 import { command } from "../process.ts";
 import { type RoomOptions, room, root } from "./room.ts";
 
@@ -108,39 +110,55 @@ export function processInspectionEnv(): Record<string, string> {
   const { TIRION_PS_SOCKET, TIRION_PS_KEY } = process.env;
   return TIRION_PS_SOCKET && TIRION_PS_KEY ? { TIRION_PS_SOCKET, TIRION_PS_KEY } : {};
 }
-export async function stopTypist(state: string, tree: Worktree, stopped?: (path: string) => void) {
+export async function stopTypist(
+  state: string,
+  tree: Worktree,
+  stopped?: (path: string) => void,
+  journal?: Journal,
+) {
   const file = pidFile(state, tree);
   if (!existsSync(file)) return;
   const pid = Number(readFileSync(file, "utf8"));
-  async function ours() {
-    if (!Number.isSafeInteger(pid) || pid <= 1 || pid === process.pid) return false;
+  async function inspect() {
     const ps = await command(
       "ps",
-      ["-ww", "-p", String(pid), "-o", "command="],
+      ["-ww", "-p", String(pid), "-o", "pgid=", "-o", "command="],
       state,
       processInspectionEnv(),
     );
-    return ps.code === 0 && ps.stdout.includes(tree.path);
+    if (ps.code !== 0 || !ps.stdout.trim()) return null;
+    if (!` ${ps.stdout.trim()} `.includes(` ${tree.path} `)) return false;
+    // Omega detaches the command. Never signal a shared group for an old
+    // PID file or a non-leader, even if its command line matches.
+    return Number(ps.stdout.trim().split(/\s+/, 1)[0]) === pid ? -pid : pid;
   }
   try {
-    if (!(await ours())) return;
-    process.kill(pid, "SIGTERM");
+    if (!Number.isSafeInteger(pid) || pid <= 1 || pid === process.pid) return;
+    const target = await inspect();
+    if (!target) return;
+    process.kill(target, "SIGTERM");
     stopped?.(tree.path);
     for (let i = 0; i < 10; i++) {
       await wait(100);
-      if (!(await ours())) return;
+      // A child can ignore TERM even when the group leader has exited.
+      process.kill(target, 0);
     }
-    if (await ours()) process.kill(pid, "SIGKILL");
+    const current = await inspect();
+    if (current === target || (target < 0 && current === null)) process.kill(target, "SIGKILL");
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
   } finally {
-    rmSync(file, { force: true });
+    await removeTemporary(file, journal);
   }
 }
 const defaultRoom: RoomOptions = { minPython: "3.7", tests: ["tests"], pythonPath: [] };
-export function tirionTypist(state: string, options: RoomOptions = defaultRoom): CodeTypist {
+export function tirionTypist(
+  state: string,
+  options: RoomOptions = defaultRoom,
+  journal?: Journal,
+): CodeTypist {
   return {
-    stop: (tree) => stopTypist(state, tree),
+    stop: (tree) => stopTypist(state, tree, undefined, journal),
     async run(brief, tree) {
       const file = pidFile(state, tree);
       const { hooks, env, home } = await room(state, tree.path, options);
@@ -172,10 +190,11 @@ export function tirionTypist(state: string, options: RoomOptions = defaultRoom):
             hooks,
           ],
           env,
+          journal,
         );
         return parseResult(result.exitCode, result.stdout, result.stderr);
       } finally {
-        rmSync(home, { recursive: true, force: true });
+        await removeTemporary(home, journal);
       }
     },
   };
@@ -188,6 +207,7 @@ export async function superviseTypist(
   command: string,
   args: string[],
   env: Record<string, string>,
+  journal?: Journal,
 ) {
   const timeoutMs = 600000;
   const profile = createShellSubagentProfile({
@@ -218,6 +238,9 @@ export async function superviseTypist(
     return result;
   } finally {
     supervisor.dispose();
-    await stopTypist(state, tree);
+    // After a normal exit the PID file alone cannot prove ownership of a
+    // surviving child. Omega tracks the detached group and its start times.
+    await housekeeping("typist-sandbox", () => sandbox.dispose(), journal);
+    await stopTypist(state, tree, undefined, journal);
   }
 }

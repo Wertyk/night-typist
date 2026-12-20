@@ -6,6 +6,7 @@ import {
   type ShiftConfig,
   type Target,
 } from "@night-typist/adapters";
+import type { Journal } from "@night-typist/application";
 import { nightModel } from "./agents.ts";
 import { type retryOutages, ShiftEnded } from "./outages.ts";
 
@@ -23,6 +24,7 @@ function needBase(): never {
 }
 
 type Timing = {
+  journal?: Journal;
   deadline?: number;
   signal?: AbortSignal;
   sleep?: (ms: number) => Promise<void>;
@@ -112,7 +114,10 @@ export async function doctor(
     const sha = await check(`base ${t.base}`, () => checks.base(t), t.name);
     await check("SonarQube project", sonar.project, t.name);
     await check("quality profile", sonar.profile, t.name);
-    if (sha) await warnIfBlind(t, checks);
+    if (sha) {
+      await check("base protection", () => checks.protection(t), t.name);
+      await warnIfBlind(t, checks);
+    }
     await check("base analysed", baseProbe(sha, sonar, system), t.name);
     await check("Witness", sha ? () => checks.witness(t, sha) : needBase, t.name);
   }

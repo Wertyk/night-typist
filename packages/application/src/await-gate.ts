@@ -20,6 +20,7 @@ export type AwaitGateDeps = {
   readonly forge: Forge;
   readonly ledger: EffectLedger;
   readonly qualityGate: QualityGate;
+  readonly expired?: () => boolean;
   readonly journal: Journal;
 };
 
@@ -116,8 +117,13 @@ async function poll(
     baseline ??= await deps.qualityGate.baselineIssues(file);
     const pr = pull.value;
     const check = await deps.qualityGate.gate(pr, headSha, timeoutMs);
-    if (check.status !== "blind") {
-      const gate = { status: check.status, headSha, ...splitIssues(check.issues, baseline) };
+    if (check.status !== "blind" || deps.expired?.()) {
+      const gate: GateResult = {
+        status: check.status === "blind" ? "timeout" : check.status,
+        headSha,
+        ...splitIssues(check.issues, baseline),
+        ...(check.feedback ? { feedback: check.feedback } : {}),
+      };
       return success({ pr, gate });
     }
     if (retry) {
