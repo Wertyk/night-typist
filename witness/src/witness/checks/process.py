@@ -15,6 +15,7 @@ def run(
     cwd: str | None = None,
     timeout: float = 300.0,
     env: dict[str, str] | None = None,
+    stdin: str | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """Run a command with text output, turning missing tools and timeouts into code 2."""
 
@@ -30,6 +31,7 @@ def run(
         return subprocess.run(
             argv,
             cwd=cwd,
+            input=stdin,
             capture_output=True,
             text=True,
             timeout=timeout,

@@ -7,6 +7,7 @@ import ast
 import hashlib
 import json
 import sys
+from dataclasses import dataclass
 from importlib import metadata
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -32,7 +33,9 @@ from witness.checks import (
     run_tests,
 )
 from witness.checks.git import resolve_inside
+from witness.checks.preview import preview_commit
 from witness.checks.recorder import Violation
+from witness.checks.sources import module_name, source_roots
 from witness.core import (
     CompareResult,
     all_names,
@@ -57,6 +60,16 @@ from witness.errors import WitnessError
 from witness.survey import survey
 
 SCHEMA_VERSION = 1
+_EXIT_CODES = {"certified": 0, "rejected": 1, "needs_human": 3}
+
+
+@dataclass(frozen=True)
+class _EvidencePaths:
+    """Keep selections checkout-relative so the same paths work on head and base."""
+
+    file: str
+    tests: tuple[str, ...]
+    python_path: tuple[str, ...]
 
 
 def _parse_min_python(value: str) -> tuple[int, int]:
@@ -150,6 +163,8 @@ def _check_scope(
         )
     all_paths = {e.path for e in entries}
     all_paths.update(e.old_path for e in entries if e.old_path is not None)
+    # A deleted or renamed target can be absent, but a typo is still a tool error.
+    resolve_inside(repo, file, "--file", missing_ok=file in all_paths)
     target = [e for e in entries if e.path == file]
     if all_paths != {file} or not target:
         ok = False
@@ -178,16 +193,18 @@ def _check_scope(
 
 def _check_mypy(
     repo: Path,
-    file: str,
+    paths: _EvidencePaths,
     base_dir: Path,
     head_tree: ast.Module,
     checks: list[Check],
     reasons: list[Reason],
 ) -> None:
     with TemporaryDirectory(prefix="witness-mypy-head-") as cache_head:
-        head_errors = run_mypy(repo, file, Path(cache_head))
+        head_errors = run_mypy(repo, paths.file, Path(cache_head), python_path=paths.python_path)
     with TemporaryDirectory(prefix="witness-mypy-base-") as cache_base:
-        base_errors = run_mypy(base_dir, file, Path(cache_base))
+        base_errors = run_mypy(
+            base_dir, paths.file, Path(cache_base), python_path=paths.python_path
+        )
 
     base_messages = {e.message for e in base_errors}
     new_errors = [e for e in head_errors if e.message not in base_messages]
@@ -244,21 +261,20 @@ def _reject_import(file: str, error: str, base_error: str | None, reasons: list[
 
 def _check_tests(
     repo: Path,
-    file: str,
-    tests: str,
+    paths: _EvidencePaths,
     base_dir: Path,
     checks: list[Check],
     reasons: list[Reason],
 ) -> tuple[str, ...] | None:
     """Return plain failures for comparison, or None if the target failed to import."""
 
-    head = run_tests(repo, tests, file)
+    head = run_tests(repo, paths.tests, paths.file, python_path=paths.python_path)
     if head.no_tests:
-        raise WitnessError(f"no tests collected from {tests!r}")
+        raise WitnessError(f"no tests collected from {paths.tests!r}")
     if not head.passed:
-        base = run_tests(base_dir, tests, file)
+        base = run_tests(base_dir, paths.tests, paths.file, python_path=paths.python_path)
         if head.import_error:
-            _reject_import(file, head.import_error, base.import_error, reasons)
+            _reject_import(paths.file, head.import_error, base.import_error, reasons)
             checks.append(Check(name="tests", status="failed"))
             return None
         if base.import_error or base.no_tests:
@@ -283,26 +299,27 @@ def _check_tests(
 
 def _check_tests_and_recorder(
     repo: Path,
-    file: str,
-    tests: str,
+    paths: _EvidencePaths,
     base_dir: Path,
     checks: list[Check],
     reasons: list[Reason],
 ) -> set[str]:
     """Run the plain tests and the recorder; return the witnessed function qualnames."""
 
-    failures = _check_tests(repo, file, tests, base_dir, checks, reasons)
+    failures = _check_tests(repo, paths, base_dir, checks, reasons)
     if failures is None:
         checks.append(Check(name="runtime_evidence", status="skipped"))
         return set()
-    recorder = run_recorder(repo, file, tests)
+    recorder = run_recorder(repo, paths.file, paths.tests, python_path=paths.python_path)
     if recorder.import_error:
-        base_recorder = run_recorder(base_dir, file, tests)
-        _reject_import(file, recorder.import_error, base_recorder.import_error, reasons)
+        base_recorder = run_recorder(
+            base_dir, paths.file, paths.tests, python_path=paths.python_path
+        )
+        _reject_import(paths.file, recorder.import_error, base_recorder.import_error, reasons)
         checks.append(Check(name="runtime_evidence", status="failed"))
         return set()
     if recorder.no_tests:
-        raise WitnessError(f"no tests collected from {tests!r}")
+        raise WitnessError(f"no tests collected from {paths.tests!r}")
     if set(recorder.failures) != set(failures):
         raise WitnessError(
             "the recorder and the plain test run saw different failures: "
@@ -344,10 +361,8 @@ def _parse_trees(
         reasons.append(
             Reason(
                 code="syntax_error",
-                message=(
-                    f"Fix the syntax for Python {min_python[0]}.{min_python[1]} "
-                    f"at line {exc.lineno}: {exc.msg}"
-                ),
+                message=f"Fix the syntax for Python {min_python[0]}.{min_python[1]} "
+                f"at line {exc.lineno}: {exc.msg}",
                 line=exc.lineno,
                 function=None,
             )
@@ -470,8 +485,7 @@ def _check_runtime_readers(
 
 def _run_evidence_checks(
     repo: Path,
-    file: str,
-    tests: str,
+    paths: _EvidencePaths,
     base: str,
     head_tree: ast.Module,
     checks: list[Check],
@@ -488,12 +502,14 @@ def _run_evidence_checks(
             ]
         )
         return set()
-    resolve_inside(repo, tests, "--tests")
+    for tests in paths.tests:
+        resolve_inside(repo, tests, "--tests")
+    module_name(resolve_inside(repo, paths.file, "--file"), source_roots(repo, paths.python_path))
     with TemporaryDirectory(prefix="witness-base-") as directory:
         base_dir = Path(directory)
         export_tree(repo, base, base_dir)
-        _check_mypy(repo, file, base_dir, head_tree, checks, reasons)
-        return _check_tests_and_recorder(repo, file, tests, base_dir, checks, reasons)
+        _check_mypy(repo, paths, base_dir, head_tree, checks, reasons)
+        return _check_tests_and_recorder(repo, paths, base_dir, checks, reasons)
 
 
 def certify(args: argparse.Namespace) -> Certificate:
@@ -502,7 +518,7 @@ def certify(args: argparse.Namespace) -> Certificate:
     base: str = args.base
     head: str = args.head
     min_python: tuple[int, int] = args.min_python
-    tests: str = args.tests
+    paths = _EvidencePaths(file, tuple(args.tests or ["tests"]), tuple(args.python_path or ["."]))
 
     checks: list[Check] = []
     reasons: list[Reason] = []
@@ -511,9 +527,13 @@ def certify(args: argparse.Namespace) -> Certificate:
     if actual_head != head:
         raise WitnessError(f"`{repo}` is at {actual_head}, not the requested head {head}")
     ensure_clean(repo)
-    resolve_inside(repo, file, "--file")
 
-    _check_scope(repo, file, base, head, checks, reasons)
+    if not _check_scope(repo, file, base, head, checks, reasons):
+        # An addition or deletion has no blob on one side. It is still a scope
+        # rejection, not a failed attempt to read a nonexistent version.
+        target = repo / file
+        content = target.read_bytes() if target.is_file() else b""
+        return _certificate(args, content, "rejected", checks, reasons, min_python, [], 0, None)
 
     base_bytes = file_at(repo, base, file)
     head_bytes = file_at(repo, head, file)
@@ -529,7 +549,7 @@ def certify(args: argparse.Namespace) -> Certificate:
 
     summaries = function_summaries(head_tree)
     count = any_count(head_tree)
-    witnessed = _run_evidence_checks(repo, file, tests, base, head_tree, checks, reasons)
+    witnessed = _run_evidence_checks(repo, paths, base, head_tree, checks, reasons)
 
     functions = [
         FunctionRecord(
@@ -577,6 +597,40 @@ def _certificate(
     )
 
 
+def _print_preview(certificate: Certificate | None) -> int:
+    if certificate is None:
+        print("NOTHING CHANGED")
+        code = 1
+    else:
+        print(certificate.verdict.replace("_", " ").upper())
+        lines = {fn.qualname: fn.line for fn in certificate.functions}
+        for reason in certificate.reasons:
+            line = reason.line or lines.get(reason.function or "")
+            where = certificate.file
+            if line is not None:
+                where += f":{line}"
+            if reason.function:
+                where += f" in {reason.function}"
+            print(" ".join(f"{where}: {reason.message}".splitlines()))
+        code = _EXIT_CODES[certificate.verdict]
+    print("This is a preview. The commit will be judged again.")
+    return code
+
+
+def preview(args: argparse.Namespace) -> int:
+    repo = Path(args.repo).resolve()
+    with TemporaryDirectory(prefix="witness-preview-") as directory:
+        snapshot = Path(directory).resolve()
+        commits = preview_commit(repo, args.base, snapshot)
+        if commits is None:
+            resolve_inside(repo, args.file, "--file")
+            return _print_preview(None)
+        request = argparse.Namespace(**vars(args))
+        request.repo = snapshot
+        request.base, request.head = commits
+        return _print_preview(certify(request))
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="witness")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -584,12 +638,25 @@ def build_parser() -> argparse.ArgumentParser:
     certify_parser.add_argument("--repo", required=True)
     certify_parser.add_argument("--base", required=True)
     certify_parser.add_argument("--head", required=True)
-    certify_parser.add_argument("--file", required=True)
-    certify_parser.add_argument("--min-python", type=_parse_min_python, default=(3, 7))
-    certify_parser.add_argument("--tests", default="tests")
+    preview_parser = subparsers.add_parser("preview", help="judge uncommitted changes on a copy")
+    preview_parser.add_argument("--repo", default=".")
+    preview_parser.add_argument("--base", default="HEAD")
+    for command in (certify_parser, preview_parser):
+        command.add_argument("--file", required=True)
+        command.add_argument("--min-python", type=_parse_min_python, default=(3, 7))
+        command.add_argument(
+            "--tests", action="append", help="test path (repeatable; default: tests)"
+        )
     survey_parser = subparsers.add_parser("survey", help="list functions in the checked-out commit")
     survey_parser.add_argument("--repo", required=True)
     survey_parser.add_argument("--files", action="append", required=True, metavar="GLOB")
+    survey_parser.add_argument(
+        "--tests", action="append", help="validate a test path without running it (repeatable)"
+    )
+    for command in (certify_parser, preview_parser, survey_parser):
+        command.add_argument(
+            "--python-path", action="append", help="source root (repeatable; default: .)"
+        )
     return parser
 
 
@@ -599,15 +666,20 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         if args.command == "survey":
-            print(json.dumps(survey(Path(args.repo), args.files), indent=2))
+            inventory = survey(
+                Path(args.repo), args.files, args.python_path or ["."], args.tests or []
+            )
+            print(json.dumps(inventory, indent=2))
             return 0
+        if args.command == "preview":
+            return preview(args)
         certificate = certify(args)
     except Exception as exc:  # a tool error or crash is always 2, never a verdict
         print(f"witness failed: {exc}", file=sys.stderr)
         return 2
 
     print(json.dumps(certificate.to_dict(), indent=2))
-    return {"certified": 0, "rejected": 1, "needs_human": 3}[certificate.verdict]
+    return _EXIT_CODES[certificate.verdict]
 
 
 if __name__ == "__main__":

@@ -61,6 +61,40 @@ def test_survey_reports_files_once_in_path_order_and_functions_in_source_order(
     assert git(repo, "status", "--porcelain") == ""
 
 
+def test_survey_limits_inventory_to_source_roots_without_importing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, _, _ = make_repo(
+        tmp_path,
+        file="src/pkg/mod.py",
+        base="",
+        head="raise RuntimeError('do not import')\n",
+        head_files={"lib/helper.py": "def helper(): pass\n"},
+    )
+    args = ["survey", "--repo", str(repo), "--files", "**/*.py", "--python-path", "src"]
+    assert main([*args, "--python-path", "lib"]) == 0
+    files = json.loads(capsys.readouterr().out)["files"]
+    assert [f["path"] for f in files] == ["lib/helper.py", "src/pkg/mod.py"]
+    assert main([*args, "--python-path", ".."]) == 2
+    assert "--python-path" in capsys.readouterr().err
+
+
+def test_survey_validates_explicit_test_locations_without_running_them(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, _, _ = make_repo(
+        tmp_path,
+        base="",
+        head="x = 1\n",
+        head_files={"pkg/tests/test_pkg.py": "raise RuntimeError('do not run')\n"},
+    )
+    args = ["survey", "--repo", str(repo), "--files", "pkg/*.py", "--tests", "tests"]
+    assert main([*args, "--tests", "pkg/tests"]) == 0
+    assert json.loads(capsys.readouterr().out)["files"][0]["path"] == "pkg/mod.py"
+    assert main([*args, "--tests", "../outside"]) == 2
+    assert "--tests" in capsys.readouterr().err
+
+
 def test_survey_detects_all_reader_categories_without_a_diff(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

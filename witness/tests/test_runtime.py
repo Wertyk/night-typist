@@ -226,6 +226,28 @@ def test_no_tests_collected_exits_two(tmp_path: Path) -> None:
     assert cert is None
 
 
+def test_recorder_does_not_keep_returned_frames_alive(tmp_path: Path) -> None:
+    body = "class Item:\n    def __init__(self): pass\n"
+    test_body = (
+        "import weakref\nfrom pkg.mod import Item\n\n"
+        "def test_lifetime():\n"
+        "    item = Item()\n"
+        "    ref = weakref.ref(item)\n"
+        "    del item\n"
+        "    assert ref() is None\n"
+    )
+    repo, old, new = make_repo(
+        tmp_path,
+        base=body,
+        head=_FUTURE + body.replace("(self):", "(self) -> None:"),
+        base_files=_files(test_body),
+    )
+    code, cert, err = run_certify(repo, old, new, "pkg/mod.py", tests="pkg/test_mod.py")
+    assert code == 0, (cert, err)
+    assert cert is not None
+    assert cert["functions"][0]["witnessed"] is True
+
+
 def test_function_that_only_raises_is_not_witnessed(tmp_path: Path) -> None:
     base = "def g(x):\n    raise ValueError(x)\n"
     head = "def g(x: int) -> int:\n    raise ValueError(x)\n"

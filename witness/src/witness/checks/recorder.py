@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -31,13 +32,14 @@ class RecorderResult:
 def run_recorder(
     repo: Path,
     file: str,
-    tests: str,
+    tests: Sequence[str],
     *,
+    python_path: Sequence[str] = (".",),
     timeout: float = 300.0,
 ) -> RecorderResult:
     """Run the tests once with the recorder and return every recorded violation."""
 
-    data = run_suite(repo, tests, file, record=True, timeout=timeout)
+    data = run_suite(repo, tests, file, python_path=python_path, record=True, timeout=timeout)
 
     violations = tuple(
         Violation(

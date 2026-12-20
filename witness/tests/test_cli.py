@@ -80,6 +80,19 @@ def test_rejects_a_new_file(tmp_path: Path) -> None:
     assert cert["verdict"] == "rejected"
 
 
+def test_rejects_a_target_missing_on_one_side_as_scope(tmp_path: Path) -> None:
+    repo, _, previous = make_repo(tmp_path, base="", head="def f(): pass\n")
+    git(repo, "rm", "pkg/mod.py")
+    git(repo, "commit", "-qm", "delete")
+    deleted = git(repo, "rev-parse", "HEAD").strip()
+    _rejected(repo, previous, deleted, "scope")
+    (repo / "pkg").mkdir(exist_ok=True)
+    (repo / "pkg/mod.py").write_text("def f() -> None: pass\n")
+    git(repo, "add", "pkg/mod.py")
+    git(repo, "commit", "-qm", "add")
+    _rejected(repo, deleted, git(repo, "rev-parse", "HEAD").strip(), "scope")
+
+
 def test_rejects_a_mode_change(tmp_path: Path) -> None:
     repo, base_sha, _ = make_repo(
         tmp_path,
@@ -313,6 +326,14 @@ def test_exits_two_for_dirty_checkout(tmp_path: Path) -> None:
     code, cert, _err = run_certify(repo, base_sha, head_sha, "pkg/mod.py")
     assert code == 2
     assert cert is None
+
+
+def test_nonexistent_target_is_not_a_deletion(tmp_path: Path) -> None:
+    repo, base, head = make_repo(tmp_path, base="", head="x = 1\n")
+    code, cert, err = run_certify(repo, base, head, "typo.py")
+    assert code == 2, (cert, err)
+    assert cert is None
+    assert "--file" in err
 
 
 def test_exits_two_when_tests_path_is_missing(tmp_path: Path) -> None:
