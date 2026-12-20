@@ -2,7 +2,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { expect, it, onTestFinished, vi } from "vitest";
 import {
   checkWitness,
@@ -11,6 +11,8 @@ import {
   gitWorkbench,
   parseResult,
   pidFile,
+  prerequisites,
+  readShift,
   sqliteState,
   stopTypist,
   tirionTypist,
@@ -249,6 +251,110 @@ it("isolates the Typist, blocks questions and previews by absolute path without 
   expect(check().stdout).toContain("NEEDS HUMAN");
   expect(await git(tree.path, "rev-parse", "HEAD")).toBe(base);
 }, 15000);
+function boltons() {
+  const target = readShift(resolve("shifts/boltons.json")).targets[0];
+  if (!target || "error" in target) throw new Error("invalid boltons config");
+  return target;
+}
+
+it("reserves explicit static-only coverage for boltons and rejects invalid versions", () => {
+  const targets = readShift(resolve("shifts/night-1.json")).targets;
+  expect(targets.filter((t) => "staticOnlyPython" in t && t.staticOnlyPython?.length)).toEqual([
+    boltons(),
+  ]);
+  expect(boltons().staticOnlyPython).toEqual(["3.7"]);
+  const path = join(temp(), "config.json");
+  for (const version of ["3.10", "3.15", "typo"]) {
+    writeFileSync(
+      path,
+      JSON.stringify({
+        targets: [{ ...boltons(), minPython: "3.11", staticOnlyPython: [version] }],
+      }),
+    );
+    expect(readShift(path).targets[0]).toHaveProperty("error");
+  }
+});
+
+it("doctor refuses a gap, then pins the same preflight paths for the room and a resumed crew", async () => {
+  const { state, tree, base } = await repo();
+  const target = {
+    ...boltons(),
+    minPython: "3.11",
+    staticOnlyPython: ["3.11", "3.12"],
+    witnessProject: state,
+  };
+  const paths = { "3.13": `${state}/python 3.13`, "3.14": `${state}/it's python` };
+  const stub = (path: string, body: string) =>
+    writeFileSync(path, `#!/bin/sh\n${body}`, { mode: 0o755 });
+  vi.stubEnv("PATH", `${state}:${process.env.PATH}`);
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
+  const realGit = spawnSync("which", ["git"], { encoding: "utf8" }).stdout.trim();
+  stub(join(state, "git"), `case "$*" in *clone*) exit 0;; esac\nexec '${realGit}' "$@"`);
+  const survey = (interpreters: Record<string, string>) => {
+    const data = {
+      schema_version: 1,
+      sha: base,
+      available_versions: Object.keys(interpreters),
+      interpreters,
+      files: [{ path: batch.file, content_hash: "x", reads_annotations: false, functions: [] }],
+    };
+    stub(
+      join(state, "uv"),
+      `echo "$*" > '${state}/preflight'\ncat <<'EOF'\n${JSON.stringify(data)}\nEOF`,
+    );
+  };
+  const check = () => prerequisites(state, "model", {}).witness(target, base);
+  stub(
+    join(state, "uv"),
+    `echo 'witness failed: missing Python interpreter for 3.13, 3.14' >&2\nexit 2`,
+  );
+  await expect(check()).rejects.toThrow(/3\.13, 3\.14/);
+  survey({ "3.14": paths["3.14"] });
+  await expect(check()).rejects.toThrow(/3\.13/);
+  survey(paths);
+  const identity = JSON.stringify(target);
+  await expect(check()).resolves.toContain(base);
+  expect(JSON.stringify(target)).toBe(identity);
+  expect(readFileSync(join(state, "preflight"), "utf8")).toContain(
+    "--min-python 3.11 --static-only 3.11 --static-only 3.12",
+  );
+  const bin = join(state, ".venv/bin");
+  mkdirSync(bin, { recursive: true });
+  stub(join(bin, "witness"), `printf '%s\\n' "$@"`);
+  const { room } = await import("../src/tirion-typist/room.ts");
+  const { home } = await room(state, tree.path, target);
+  const result = spawnSync("./.typist/check", [batch.file], {
+    cwd: tree.path,
+    encoding: "utf8",
+    env: { HOME: home, PATH: "/usr/bin:/bin" },
+  });
+  expect(result.status).toBe(0);
+  const trace = join(state, "trace");
+  stub(join(state, "uv"), `printf '%s\\n' "$@" > '${trace}'\nexit 2`);
+  await git(
+    tree.path,
+    "-c",
+    "user.name=test",
+    "-c",
+    `user.email=${email}`,
+    "commit",
+    "--allow-empty",
+    "-m",
+    "head",
+  );
+  const cli = witnessCli({ ...target, repo: tree.path });
+  await expect(
+    cli.certify(tree, batch.file, await git(tree.path, "rev-parse", "HEAD")),
+  ).rejects.toThrow("witness_error");
+  for (const args of [result.stdout, readFileSync(trace, "utf8")]) {
+    expect(args).toContain("--static-only\n3.11\n--static-only\n3.12\n");
+    for (const [v, path] of Object.entries(paths))
+      expect(args).toContain(`--interpreter\n${v}=${path}\n`);
+  }
+});
+
 it("supervises the real wrapper; neither child gets git credentials in argv or environment", async () => {
   const { state, tree, base } = await repo();
   const token = "private-github-value";
@@ -273,12 +379,15 @@ it("supervises the real wrapper; neither child gets git credentials in argv or e
     tests: ["tests", "other"],
     pythonPath: ["src", "more"],
     minPython: "3.7",
+    staticOnlyPython: ["3.7", "3.8"],
   });
   fake(
     "uv",
     JSON.stringify({
       schema_version: 1,
       sha: base,
+      available_versions: ["3.13", "3.14"],
+      interpreters: { "3.13": "/some path/python", "3.14": "/another/python" },
       files: [
         {
           path: "sample.py",
@@ -292,6 +401,8 @@ it("supervises the real wrapper; neither child gets git credentials in argv or e
   );
   expect(await cli.survey()).toMatchObject({
     sha: base,
+    availableVersions: ["3.13", "3.14"],
+    interpreters: { "3.13": "/some path/python", "3.14": "/another/python" },
     files: [{ contentHash: "hash", readsAnnotations: false }],
   });
   await git(
@@ -322,6 +433,9 @@ it("supervises the real wrapper; neither child gets git credentials in argv or e
         ast_sha256: "a",
         file_sha256: "b",
         min_python: "3.7",
+        ...(code === 3
+          ? { imported_versions: ["3.14"], static_only_versions: ["3.7", "3.8"] }
+          : {}),
         any_count: 0,
         tools: {},
         checks: [],
@@ -333,6 +447,7 @@ it("supervises the real wrapper; neither child gets git credentials in argv or e
     expect(await cli.certify(tree, batch.file, head)).toMatchObject({
       headSha: head,
       baseSha: base,
+      ...(code === 3 ? { importedVersions: ["3.14"], staticOnlyVersions: ["3.7", "3.8"] } : {}),
       verdict,
     });
   }
@@ -346,6 +461,10 @@ it("supervises the real wrapper; neither child gets git credentials in argv or e
   expect(log.match(/witness certify/g)).toHaveLength(5);
   expect(log).toContain("--files *.py --files more/*.py");
   expect(log).toContain("--tests tests --tests other");
+  expect(
+    log.match(/--interpreter 3.13=\/some path\/python --interpreter 3.14=\/another\/python/g),
+  ).toHaveLength(5);
+  expect(log.match(/--static-only 3.7 --static-only 3.8/g)).toHaveLength(5);
   expect(log.match(/--python-path src --python-path more/g)).toHaveLength(8);
   for (const text of [
     "--cd",

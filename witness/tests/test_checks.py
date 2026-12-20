@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 
 import pytest
@@ -82,7 +83,7 @@ def test_file_at_reads_historic_content(tmp_path: Path) -> None:
     assert file_at(repo, base_sha, "pkg/mod.py") == b"def f():\n    return 1\n"
 
 
-def test_export_tree_writes_whole_tree(tmp_path: Path) -> None:
+def test_export_tree_writes_whole_tree(tmp_path: Path, request: pytest.FixtureRequest) -> None:
     repo, base_sha, _ = make_repo(
         tmp_path,
         base="def f():\n    return 1\n",
@@ -90,7 +91,8 @@ def test_export_tree_writes_whole_tree(tmp_path: Path) -> None:
         base_files={"pkg/__init__.py": ""},
     )
     dest = make_temp_dir("witness-test-")
-    export_tree(repo, base_sha, dest)
+    request.addfinalizer(lambda: shutil.rmtree(dest))
+    assert export_tree(repo, base_sha, dest) == dest.resolve()
     assert (dest / "pkg/mod.py").read_text(encoding="utf-8") == "def f():\n    return 1\n"
     assert (dest / "pkg/__init__.py").exists()
 

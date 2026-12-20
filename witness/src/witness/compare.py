@@ -5,7 +5,7 @@ from __future__ import annotations
 import ast
 from collections import Counter
 from collections.abc import Iterator, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from email.parser import BytesHeaderParser
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -25,18 +25,29 @@ class Place:
     file: str
     qualname: str
     line: int
-    place: str
+    slot: str
     ours: str
     theirs: str | None
     verdict: Verdict
 
     def __post_init__(self) -> None:
-        if not (self.file and self.qualname and self.place and self.ours and self.line > 0):
+        if not (self.file and self.qualname and self.slot and self.ours and self.line > 0):
             raise WitnessError("incomplete comparison place")
         if self.verdict not in get_args(Verdict) or (
             self.theirs is None and self.verdict not in ("open", "missing")
         ):
             raise WitnessError("invalid comparison verdict")
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "file": self.file,
+            "qualname": self.qualname,
+            "line": self.line,
+            "place": self.slot,
+            "ours": self.ours,
+            "theirs": self.theirs,
+            "verdict": self.verdict,
+        }
 
 
 def _distribution(directory: Path) -> dict[str, str]:
@@ -158,8 +169,7 @@ def compare_hints(
     modules: dict[str, Path] = {}
     additions: list[Addition] = []
     with TemporaryDirectory(prefix="witness-compare-") as directory:
-        snapshot = Path(directory).resolve()
-        export_tree(repo, base, snapshot)
+        snapshot = export_tree(repo, base, Path(directory))
         for path in files:
             target = resolve_inside(repo, path, "--files")
             module = module_name(target, roots)
@@ -179,5 +189,5 @@ def compare_hints(
         "head": head,
         "stubs": distribution,
         "totals": {key: totals[key] for key in get_args(Verdict)},
-        "places": [asdict(place) for place in places],
+        "places": [place.to_dict() for place in places],
     }

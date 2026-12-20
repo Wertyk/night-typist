@@ -12,8 +12,10 @@ pnpm judge:plug   # press Ctrl+C while the Typist is editing, or use the printed
 pnpm judge:plug   # resume, then let it finish
 ```
 
-This is a **local replay**, not a live shift. The first run downloads Python packages. The
-Witness runs the bundled library's tests, so use only a recording you trust.
+This is a **local replay**, not a live shift. The Witness runs the bundled library's tests, so
+use only a recording you trust. Before replay, the judge uses uv to install missing CPython
+versions for the import checks (3.10–3.14 for the bundled recording, about 30 MB each).
+It skips versions marked `staticOnlyPython`. The first run also downloads Python packages.
 
 | Real, on your machine                                     | Recorded or replaced                                       |
 | --------------------------------------------------------- | ---------------------------------------------------------- |
@@ -61,6 +63,25 @@ use a new id for a fresh plan. `--hours` is measured from the first start, `--ma
 one invocation, and `tokenBudget` is optional in the config. SIGINT and SIGTERM drain the
 current step. On macOS `bin/shift.sh shifts/boltons.json [shift-id]` keeps the machine awake and
 restarts only crashes, with the original id. It reads `GITHUB_TOKEN` from `.env` if not set. Do not remove private state while a shift is active.
+
+## What the certificate proves, and what it does not
+
+`certified` means the one-file change passed the Witness's structural and reader checks,
+introduced no detected mypy or test failures, and contradicted no hint on a tested call that
+returned or yielded. By default, on every Python from `--min-python` through 3.14 the two imports
+exposed matching interfaces (apart from hint metadata and new typing names), or raised the same
+error. `imported_versions` lists successful pairs only. The operator can explicitly waive imports
+for a version with `--static-only 3.7` (`"staticOnlyPython": ["3.7"]` in a shift); the static rules
+still apply and the certificate records the exception in `static_only_versions`.
+
+`witness survey` lists `available_versions` and their absolute `interpreters` paths. The room and
+crew use the same paths via repeatable `--interpreter 3.11=/absolute/path` arguments. Install missing
+interpreters with `uv python install`: a gap fails `doctor` and is a Witness error (exit 2), not a
+verdict about the hints.
+
+This is not a proof for untested inputs, external consumers or arbitrary reflection. Check
+`witnessed` for actual call coverage. Only run on trusted repositories: the import probes block
+Python networking, but neither the probes nor the test runner are a security sandbox.
 
 ## How this is built
 

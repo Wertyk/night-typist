@@ -15,7 +15,7 @@ def _certified(
     base: str,
     head: str,
     *,
-    min_python: str | None = "3.7",
+    min_python: str | None = "3.11",
     tests: str | None = None,
 ) -> dict[str, Any]:
     code, cert, err = run_certify(
@@ -282,7 +282,7 @@ def test_certifies_positional_and_keyword_only(tmp_path: Path) -> None:
     base = "def f(a, /, b, *, c):\n    return a + b + c\n"
     head = _FUTURE + "def f(a: int, /, b: int, *, c: int) -> int:\n    return a + b + c\n"
     repo, base_sha, head_sha = make_repo(tmp_path, base=base, head=head)
-    _certified(repo, base_sha, head_sha, min_python="3.8")
+    _certified(repo, base_sha, head_sha, min_python="3.11")
 
 
 def test_certifies_star_args_and_kwargs(tmp_path: Path) -> None:
@@ -299,7 +299,7 @@ def test_rejects_new_mypy_error(tmp_path: Path) -> None:
     base = "def f(x):\n    return x\n"
     head = _FUTURE + "def f(x: int) -> str:\n    return x\n"
     repo, base_sha, head_sha = make_repo(tmp_path, base=base, head=head)
-    _rejected(repo, base_sha, head_sha, "mypy_error")
+    _rejected(repo, base_sha, head_sha, "mypy_error", min_python="3.11")
 
 
 # --- Checkout validation -------------------------------------------------

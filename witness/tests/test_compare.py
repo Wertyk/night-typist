@@ -477,6 +477,8 @@ def test_no_new_hints_returns_zero_counts(
         "stubs",
         "duplicate",
         "link",
+        "stub_link",
+        "source_link",
     ],
 )
 def test_bad_inputs_fail_without_a_report(
@@ -519,6 +521,15 @@ def test_bad_inputs_fail_without_a_report(
         case "link":
             metadata = stubs / "types_pkg-1.2.dist-info/METADATA"
             metadata.symlink_to(metadata.rename(tmp_path / "other-metadata"))
+        case "stub_link":
+            stub = stubs / "pkg-stubs/mod.pyi"
+            stub.symlink_to(stub.rename(tmp_path / "outside.pyi"))
+        case "source_link":
+            source = repo / "pkg/mod.py"
+            source.symlink_to(source.rename(tmp_path / "outside.py"))
+            git(repo, "add", "pkg/mod.py")
+            git(repo, "commit", "-qm", "link")
+            args[args.index("--head") + 1] = "HEAD"
     assert main(args) == 2
     captured = capsys.readouterr()
     assert not captured.out
@@ -539,9 +550,13 @@ def test_certify_does_not_read_or_use_the_answer_directory(
         tmp_path, __init__="", mod="def f() -> str: ...", helper="def number() -> str: ..."
     )
     (stubs / "pkg-stubs").rename(stubs / "pkg")
-    paths = (sys.path.copy(), os.environ.get("MYPYPATH"), os.environ.get("PYTHONPATH"))
+
+    def search_paths() -> tuple[tuple[str, ...], str | None, str | None]:
+        return tuple(sys.path), os.getenv("MYPYPATH"), os.getenv("PYTHONPATH")
+
+    before = search_paths()
     assert _report(_args(repo, base, head, stubs), capsys)["totals"]["different"] == 1
-    assert (sys.path, os.environ.get("MYPYPATH"), os.environ.get("PYTHONPATH")) == paths
+    assert search_paths() == before
     # A leaked stub root would also make the real mypy subprocess reject this change.
     original = Path.open
 

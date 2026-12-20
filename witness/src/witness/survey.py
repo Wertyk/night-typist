@@ -7,6 +7,7 @@ import hashlib
 from collections.abc import Sequence
 from pathlib import Path
 
+from witness.checks import imports
 from witness.checks.git import ensure_clean, head_sha, resolve_inside
 from witness.checks.sources import matching_files, source_roots
 from witness.core.annotations import complexity, fully_annotated, functions
@@ -35,7 +36,11 @@ def _survey_file(repo: Path, path: str) -> dict[str, object]:
 
 
 def survey(
-    repo: Path, patterns: list[str], python_path: Sequence[str] = (".",), tests: Sequence[str] = ()
+    repo: Path,
+    patterns: list[str],
+    python_path: Sequence[str] = (".",),
+    tests: Sequence[str] = (),
+    matrix: imports.ImportMatrix | None = None,
 ) -> dict[str, object]:
     repo = repo.resolve()
     sha = head_sha(repo)
@@ -44,4 +49,11 @@ def survey(
     for test in tests:
         resolve_inside(repo, test, "--tests")
     files = [_survey_file(repo, path) for path in matching_files(repo, patterns, roots)]
-    return {"schema_version": 1, "sha": sha, "files": files}
+    installed = imports.interpreters() if matrix is None else matrix.required()
+    return {
+        "schema_version": 1,
+        "sha": sha,
+        "files": files,
+        "available_versions": list(installed),
+        "interpreters": installed,
+    }

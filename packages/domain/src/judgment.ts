@@ -24,6 +24,9 @@ const requiredChecks = [
 
 export function checksPassed(certificate: Certificate) {
   const missing = new Set(requiredChecks);
+  // Older schema-v1 certificates predate the import matrix and its check.
+  if (certificate.importedVersions !== undefined || certificate.staticOnlyVersions !== undefined)
+    missing.add("imports");
   for (const check of certificate.checks) {
     if (check.status !== "passed" || !missing.delete(check.name)) return false;
   }

@@ -120,6 +120,29 @@ describe("Witness check names", () => {
       expect(judge(invalid, passed, 1).kind).toBe("human");
     }
   });
+  it("requires exactly one passed imports check when the Witness reports a Python matrix", () => {
+    const imports = { name: "imports", status: "passed" } as const;
+    for (const matrix of [
+      { importedVersions: ["3.14"] },
+      { staticOnlyVersions: ["3.14"] },
+      { importedVersions: [], staticOnlyVersions: [] },
+    ]) {
+      const current = { ...certificate, ...matrix };
+      const complete = { ...current, checks: [imports, ...current.checks] };
+      expect(mayMerge(complete, passed)).toBe(true);
+      expect(judge(complete, passed, 1).kind).toBe("merge");
+      for (const checks of [
+        current.checks,
+        [...complete.checks, imports],
+        [...complete.checks, { ...imports, name: "unknown" }],
+        [...current.checks, { ...imports, status: "failed" as const }],
+        [...current.checks, { ...imports, status: "skipped" as const }],
+      ]) {
+        expect(mayMerge({ ...current, checks }, passed)).toBe(false);
+        expect(judge({ ...current, checks }, passed, 1).kind).toBe("human");
+      }
+    }
+  });
   it("does not depend on order", () => {
     expect(mayMerge({ ...certificate, checks: [...certificate.checks].reverse() }, passed)).toBe(
       true,
