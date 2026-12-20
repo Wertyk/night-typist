@@ -1,0 +1,81 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.6.11/schema.json",
+  "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+  "files": {
+    "includes": ["**", "!**/node_modules", "!**/coverage", "!**/dist", "!**/witness/.venv"]
+  },
+  "formatter": {
+    "enabled": true,
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineWidth": 100,
+    "lineEnding": "lf"
+  },
+  "linter": { "enabled": true, "rules": { "preset": "recommended" } },
+  "assist": { "actions": { "source": { "organizeImports": "on" } } },
+  "overrides": [
+    {
+      "includes": ["docs/**"],
+      "formatter": { "enabled": false }
+    },
+    {
+      "includes": ["packages/*/src/**", "apps/*/src/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["../../**"],
+                    "message": "no import may reach another package by a relative path; use the package name."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/domain/src/**", "packages/application/src/**"],
+      "linter": {
+        "rules": {
+          "correctness": {
+            "noNodejsModules": "error"
+          },
+          "style": {
+            "noRestrictedGlobals": {
+              "level": "error",
+              "options": {
+                "deniedGlobals": {
+                  "process": "domain and application must not read the environment; pass a port instead.",
+                  "Buffer": "domain and application must not use Node globals; pass a port instead.",
+                  "__dirname": "domain and application must not use Node globals; take the path as input.",
+                  "__filename": "domain and application must not use Node globals; take the path as input.",
+                  "global": "domain and application must not use the global object; pass a port instead."
+                }
+              }
+            },
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["node:*"],
+                    "message": "domain and application must not import Node built-ins; pass ports instead."
+                  },
+                  {
+                    "group": ["../../**"],
+                    "message": "no import may reach another package by a relative path; use the package name."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}
