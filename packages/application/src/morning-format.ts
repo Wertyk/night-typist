@@ -61,8 +61,10 @@ export function format(facts: MorningFacts, html: boolean) {
     return `https://sonarcloud.io/dashboard?id=${key}&pullRequest=${pr.number}`;
   }
   function table(head: string[], rows: string[][]) {
-    const cells = (tag: string, line: string[]) =>
-      `<tr>${line.map((v) => `<${tag}>${v}</${tag}>`).join("")}</tr>`;
+    function cells(tag: string, line: string[]) {
+      const content = line.map((v) => `<${tag}>${v}</${tag}>`).join("");
+      return `<tr>${content}</tr>`;
+    }
     if (html)
       return `<table><thead>${cells("th", head)}</thead><tbody>${rows.map((row) => cells("td", row)).join("")}</tbody></table>`;
     return [head, head.map(() => "---"), ...rows]
@@ -75,7 +77,7 @@ export type Ink = ReturnType<typeof format>;
 export const count = (n: number, singular: string, plural = `${singular}s`) =>
   `${n} ${n === 1 ? singular : plural}`;
 export function sonarRemark(message: string) {
-  const parameter = /^Remove the unused (?:function )?parameter ["']([\w]+)["']\.?$/i.exec(
+  const parameter = /^Remove the unused (?:function )?parameter ["'](\w+)["']\.?$/i.exec(
     message,
   )?.[1];
   if (parameter) return `asks to remove the unused parameter \`${parameter}\`.`;
@@ -89,7 +91,7 @@ export function clip(s: string, max = 140) {
     inCode = false;
   // Only a space outside inline code can end a word or sentence. Look at the
   // following space too, so a sentence ending exactly at the limit still fits.
-  for (const match of text.slice(0, max + 1).matchAll(/`| /g)) {
+  for (const match of text.slice(0, max + 1).matchAll(/[` ]/g)) {
     if (match[0] === "`") inCode = !inCode;
     if (inCode || match[0] !== " ") continue;
     const prefix = text.slice(0, match.index);

@@ -126,7 +126,7 @@ function marks(rows: Row[], stamps: Stamp[]) {
       const elapsed = start && start.at < finish.at ? finish.at - start.at : null;
       return [{ library, number: pr.number, merged, at: finish.at, elapsed }];
     })
-    .sort((a, b) => a.at - b.at);
+    .toSorted((a, b) => a.at - b.at);
 }
 export function timeline(
   events: readonly JournalEvent[],

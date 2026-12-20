@@ -87,11 +87,12 @@ async function ask(
         },
         execute: ({ start, note, catch: pick }) => {
           const problem = validateNote(offer, { start, note, catch: pick });
-          if (problem) {
-            reason = problem;
+          const finding = pick ?? "";
+          if (problem || typeof note !== "string" || typeof finding !== "string") {
+            reason = problem ?? reason;
             return { accepted: false };
           }
-          save({ note: String(note).trim(), catch: String(pick ?? ""), author: "Reporter" });
+          save({ note: note.trim(), catch: finding, author: "Reporter" });
           return { accepted: true };
         },
       }),

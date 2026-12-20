@@ -139,7 +139,7 @@ function decisions(libraries: LibraryFacts[]) {
     cause,
     items,
     advice: decisionAdvice(cause, items),
-  })).sort((a, b) => priority(a.cause) - priority(b.cause) || b.items.length - a.items.length);
+  })).toSorted((a, b) => priority(a.cause) - priority(b.cause) || b.items.length - a.items.length);
 }
 function totals(rows: Row[], groups: ReturnType<typeof decisions>) {
   const merged = rows.filter((r) => r.merged);
@@ -176,7 +176,7 @@ export function morningFacts(
         f.pick ? [{ id: f.pick, library: r.library, file: r.file, pr: r.pr, ...f }] : [],
       ),
     )
-    .sort((a, b) => b.priority - a.priority);
+    .toSorted((a, b) => b.priority - a.priority);
   const errors = events
     .filter((e) => e.type === "error" || e.step === "misconfigured" || e.step === "unexpected")
     .map((e) => {

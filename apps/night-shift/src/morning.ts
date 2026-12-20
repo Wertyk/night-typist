@@ -36,12 +36,17 @@ function crashes(output: string) {
       return match?.[1] ? [match[1]] : [];
     });
 }
+// Rebuilding a report must use the same UTF-16 code unit order in every locale.
+function codeUnitOrder(a: string, b: string) {
+  if (a === b) return 0;
+  return a < b ? -1 : 1;
+}
 function stores(state: string) {
   if (!existsSync(state)) return [];
   return readdirSync(state, { withFileTypes: true })
     .filter((d) => d.isDirectory() && existsSync(join(state, d.name, "state.sqlite")))
     .map((d) => d.name)
-    .sort();
+    .toSorted(codeUnitOrder);
 }
 function archive(output: string, events: JournalEvent[]) {
   const certificates = new Map<string, Certificate>();

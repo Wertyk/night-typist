@@ -131,7 +131,8 @@ function worst(f: MorningFacts, ink: Ink, selected: Catch | undefined) {
   );
   if (top) {
     const why = top.row.cause === "debt" ? "was already too complex" : "was too complex";
-    return `${ink.code(top.name)} ${why} for SonarQube. It stopped ${ink.pull(top.row)} with a ${ink.link(`complexity score of ${top.score}`, ink.analysis(top.row))}.`;
+    const score = ink.link(`complexity score of ${top.score}`, ink.analysis(top.row));
+    return `${ink.code(top.name)} ${why} for SonarQube. It stopped ${ink.pull(top.row)} with a ${score}.`;
   }
   const row = rows.find((r) => !r.crewError && r.findings.some((issue) => !issue.pick));
   if (row?.cause === "debt")
@@ -190,9 +191,9 @@ function wentWrong(f: MorningFacts, ink: Ink, selected: Catch | undefined, unexp
     const gaps = time.gaps
       .slice(0, 3)
       .map((g) => `${clock(g.from)}–${clock(g.to)} (${duration(g.to - g.from)})`);
-    lines.push(
-      `${ink.link("No events", "ledger.md#shift-record")}: ${gaps.join(", ")}${time.gaps.length > 3 ? ` and ${time.gaps.length - 3} more` : ""}.`,
-    );
+    const more = time.gaps.length - gaps.length;
+    const rest = more ? ` and ${more} more` : "";
+    lines.push(`${ink.link("No events", "ledger.md#shift-record")}: ${gaps.join(", ")}${rest}.`);
   }
   if (!lines.length)
     lines.push(
@@ -275,20 +276,22 @@ function page(f: MorningFacts, note: Handover, html: boolean) {
   const by = note.author === "Reporter" ? "Written by the Reporter" : "From the records";
   const message = ink.prose(note.note);
   const footer = `${ink.link("Pull request ledger", "ledger.md")} · ${ink.link("Raw log", "night-shift.log")} · ${ink.link("Events", "events.jsonl")}`;
-  if (!html)
-    return `${[
+  if (!html) {
+    const lines = [
       `# ${title}`,
       time,
       ...(strip ? [strip] : []),
       `${message} — *${by}*`,
       ...content.flatMap((s) => [`## ${s.heading}`, ...s.lines, s.table].filter(Boolean)),
       footer,
-    ].join("\n\n")}\n`;
+    ];
+    return `${lines.join("\n\n")}\n`;
+  }
   const body = content
-    .map(
-      (s) =>
-        `<section><h2>${s.heading}</h2><div>${s.lines.map((line) => `<p>${line}</p>`).join("")}${s.table ?? ""}</div></section>`,
-    )
+    .map(({ heading, lines, table }) => {
+      const paragraphs = lines.map((line) => `<p>${line}</p>`).join("");
+      return `<section><h2>${heading}</h2><div>${paragraphs}${table ?? ""}</div></section>`;
+    })
     .join("\n");
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
