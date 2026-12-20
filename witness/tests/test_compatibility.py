@@ -8,6 +8,7 @@ import pytest
 from conftest import make_repo, run_certify
 
 from witness.core import classify_addition, parse_source
+from witness.core.names import import_bindings
 
 _FUTURE = "from __future__ import annotations\n"
 
@@ -104,6 +105,25 @@ def test_no_new_future_needed(tmp_path: Path, base: str, head: str, minimum: str
 def test_eager_typevar_arguments(arg: str, version: tuple[int, int], allowed: bool) -> None:
     node = parse_source(f'_T = TypeVar("_T", {arg})', version).body[0]
     assert (classify_addition(node, set(), version) is None) is allowed
+
+
+def test_import_bindings_respect_dotted_modules_and_ignore_relative_imports() -> None:
+    tree = parse_source(
+        "import collections.abc, typing as t\nfrom typing import List as L\n"
+        "from .other import Relative\n",
+        (3, 7),
+    )
+    assert import_bindings(tree) == {
+        "collections": "collections",
+        "t": "typing",
+        "L": "typing.List",
+    }
+
+
+def test_aliased_import_checks_original_name_before_collisions() -> None:
+    node = parse_source("from typing import List, Self as S", (3, 7)).body[0]
+    assert classify_addition(node, {"S"}, (3, 7)) == "unavailable_import"
+    assert classify_addition(node, {"S"}, (3, 11)) == "name_collision"
 
 
 def test_future_does_not_postpone_aliased_typevar_bound(tmp_path: Path) -> None:

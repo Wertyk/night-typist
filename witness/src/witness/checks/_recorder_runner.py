@@ -22,6 +22,8 @@ from types import CodeType, FrameType
 from typing import Any
 
 from witness.checks.git import resolve_inside
+from witness.checks.sources import module_name, source_roots
+from witness.errors import WitnessError
 
 # typeguard internals are version-sensitive; import lazily after the CLI is parsed.
 
@@ -84,14 +86,8 @@ class _Recorder:
     def _is_function(code: CodeType) -> bool:
         return bool(code.co_flags & inspect.CO_OPTIMIZED)
 
-    def _frame(self) -> FrameType | None:
-        frame = sys._getframe()
-        # Skip this method and the monitoring callback itself: sys.monitoring
-        # invokes the callback with the returning frame one link above it.
-        return frame.f_back.f_back if frame.f_back is not None else None
-
     def _find_target_frame(self) -> FrameType | None:
-        frame: FrameType | None = sys._getframe()
+        frame: FrameType | None = sys._getframe(1)
         while frame is not None:
             if frame.f_code.co_filename == self.target_file:
                 return frame
@@ -107,18 +103,16 @@ class _Recorder:
             return
         if self._is_function(code):
             self.witnessed.add(code.co_qualname)
-        frame = self._frame()
-        self._finalize(id(frame) if frame is not None else None, True)
+        # The monitored frame is the callback's caller. Never store the callback's
+        # own frame in a local: that cycle would keep the caller's objects alive.
+        self._finalize(id(sys._getframe(1)), True)
 
     def _on_unwind(self, code: CodeType, _offset: int, _exc: object) -> None:
         if not self._is_target(code):
             return
-        frame = self._frame()
-        self._finalize(id(frame) if frame is not None else None, False)
+        self._finalize(id(sys._getframe(1)), False)
 
-    def _finalize(self, frame_id: int | None, returned: bool) -> None:
-        if frame_id is None:
-            return
+    def _finalize(self, frame_id: int, returned: bool) -> None:
         pending = self.pending.pop(frame_id, [])
         for violation in pending:
             violation["returned"] = returned
@@ -187,21 +181,16 @@ def _parse_violation(exc: BaseException) -> tuple[str, str | None, str | None, s
     return kinds.get(context, "unknown"), None, value_type, hint
 
 
-def module_name_from_path(file: str) -> str:
-    path = Path(file)
-    parts = [p for p in path.parts if p not in ("", ".")]
-    if parts[-1] == "__init__.py":
-        return ".".join(parts[:-1])
-    parts[-1] = Path(parts[-1]).stem
-    return ".".join(parts)
-
-
-def _pytest(tracker: _Tracker, tests: Path) -> int:
+def _pytest(tracker: _Tracker, tests: list[Path]) -> int:
     import pytest
 
     return pytest.main(
         [
-            str(tests),
+            *map(str, tests),
+            # Don't load the Witness environment's pytest plugins into either run.
+            # In particular, typeguard is already imported by the recorder; pytest
+            # trying to rewrite it breaks projects that treat warnings as errors.
+            "--disable-plugin-autoload",
             "--doctest-modules",
             str(tracker.target),
             "-q",
@@ -213,21 +202,24 @@ def _pytest(tracker: _Tracker, tests: Path) -> int:
     )
 
 
-def _record(repo: Path, tests: Path, tracker: _Tracker, recorder: _Recorder) -> int:
+def _record(module: str, tests: list[Path], tracker: _Tracker, recorder: _Recorder) -> int:
     import typeguard
     import typeguard._config as config
 
     config.global_config.typecheck_fail_callback = recorder.fail_callback
-    module = module_name_from_path(str(tracker.target.relative_to(repo)))
     typeguard.install_import_hook(packages=[module])
     recorder.start()
     try:
         # Doctest collection can bypass the import hook. Instrument the target first.
         try:
-            importlib.import_module(module)
+            imported = importlib.import_module(module)
         except Exception as exc:
             tracker.import_error = _last_line(exc)
             return 2
+        if not imported.__file__ or Path(imported.__file__).resolve() != tracker.target:
+            raise WitnessError(
+                f"--python-path imports {module} from the wrong file: {imported.__file__}"
+            )
         return _pytest(tracker, tests)
     finally:
         recorder.stop()
@@ -237,22 +229,26 @@ def run(argv: list[str]) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--repo", required=True)
     parser.add_argument("--file", required=True)
-    parser.add_argument("--tests", required=True)
+    parser.add_argument("--tests", action="append", required=True)
+    parser.add_argument("--python-path", action="append")
     parser.add_argument("--plain", action="store_true")
     args = parser.parse_args(argv)
 
     repo = Path(args.repo).resolve()
     tracker = _Tracker(resolve_inside(repo, args.file, "--file"))
-    tests = resolve_inside(repo, args.tests, "--tests")
+    tests = [resolve_inside(repo, path, "--tests") for path in args.tests]
+    roots = source_roots(repo, args.python_path or ["."])
+    module = module_name(tracker.target, roots)
     os.chdir(repo)
-    sys.path.insert(0, str(repo))
+    sys.path[:0] = map(str, roots)
+    os.environ["PYTHONPATH"] = os.pathsep.join(map(str, roots))
     output = io.StringIO()
     recorder = None if args.plain else _Recorder(tracker)
     with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
         if recorder is None:
             exit_code = _pytest(tracker, tests)
         else:
-            exit_code = _record(repo, tests, tracker, recorder)
+            exit_code = _record(module, tests, tracker, recorder)
 
     result = {
         "violations": recorder.violations if recorder else [],

@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import ast
 import hashlib
+from collections.abc import Sequence
 from pathlib import Path
 
 from witness.checks.git import ensure_clean, head_sha, resolve_inside, tracked_files
+from witness.checks.sources import source_roots
 from witness.core.annotations import complexity, fully_annotated, functions
 from witness.core.readers import reads_annotations
 from witness.errors import WitnessError
@@ -33,17 +35,23 @@ def _survey_file(repo: Path, path: str) -> dict[str, object]:
     return entry
 
 
-def survey(repo: Path, patterns: list[str]) -> dict[str, object]:
+def survey(
+    repo: Path, patterns: list[str], python_path: Sequence[str] = (".",), tests: Sequence[str] = ()
+) -> dict[str, object]:
     repo = repo.resolve()
     sha = head_sha(repo)
     ensure_clean(repo)
+    roots = source_roots(repo, python_path)
+    for test in tests:
+        resolve_inside(repo, test, "--tests")
     for pattern in patterns:
         if Path(pattern).is_absolute() or ".." in Path(pattern).parts:
             raise WitnessError(f"--files must stay inside the checkout: {pattern!r}")
     files = [
         _survey_file(repo, path)
         for path in tracked_files(repo)
-        if any(Path(path).full_match(pattern) for pattern in patterns)
+        if any((repo / path).is_relative_to(root) for root in roots)
+        and any(Path(path).full_match(pattern) for pattern in patterns)
     ]
     if not files:
         raise WitnessError("no tracked files matched --files")

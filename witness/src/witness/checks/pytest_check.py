@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -24,14 +25,21 @@ class TestResult:
 
 
 def run_suite(
-    directory: Path, tests: str, file: str, *, record: bool, timeout: float
+    directory: Path,
+    tests: Sequence[str],
+    file: str,
+    *,
+    python_path: Sequence[str],
+    record: bool,
+    timeout: float,
 ) -> dict[str, Any]:
     """Use stdout for the result; never accept an output path from the caller."""
 
     repo = directory.resolve()
     env = dict(os.environ)
-    existing = env.get("PYTHONPATH")
-    env["PYTHONPATH"] = str(repo) if not existing else f"{repo}{os.pathsep}{existing}"
+    # The runner adds only validated roots after importing the Witness itself.
+    env.pop("PYTHONPATH", None)
+    env["PYTHONSAFEPATH"] = "1"
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     argv = [
         sys.executable,
@@ -41,9 +49,11 @@ def run_suite(
         str(repo),
         "--file",
         file,
-        "--tests",
-        tests,
     ]
+    for path in (tests,) if isinstance(tests, str) else tests:
+        argv.extend(["--tests", path])
+    for path in python_path:
+        argv.extend(["--python-path", path])
     if not record:
         argv.append("--plain")
     proc = run(argv, cwd=str(repo), timeout=timeout, env=env)
@@ -61,14 +71,15 @@ def run_suite(
 
 def run_tests(
     directory: Path,
-    tests: str,
+    tests: Sequence[str],
     file: str,
     *,
+    python_path: Sequence[str] = (".",),
     timeout: float = 300.0,
 ) -> TestResult:
     """Run ``pytest <tests> --doctest-modules <file>`` in ``directory``."""
 
-    data = run_suite(directory, tests, file, record=False, timeout=timeout)
+    data = run_suite(directory, tests, file, python_path=python_path, record=False, timeout=timeout)
     return TestResult(
         passed=data["exit_code"] == 0 and not data["failures"],
         failures=tuple(data["failures"]),

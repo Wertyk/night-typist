@@ -32,7 +32,7 @@ def head_sha(repo: Path) -> str:
 def ensure_clean(repo: Path) -> None:
     """Refuse to certify against a dirty checkout."""
 
-    proc = run(["git", "-C", str(repo), "status", "--porcelain"])
+    proc = run(["git", "--no-optional-locks", "-C", str(repo), "status", "--porcelain"])
     if proc.returncode != 0:
         raise WitnessError(f"could not read git status: {proc.stderr.strip()}")
     if proc.stdout.strip():
@@ -50,13 +50,17 @@ def tracked_files(repo: Path) -> list[str]:
     return sorted(proc.stdout.split("\0")[:-1])
 
 
-def resolve_inside(repo: Path, arg: str, what: str) -> Path:
+def resolve_inside(repo: Path, arg: str, what: str, *, missing_ok: bool = False) -> Path:
     """Resolve symlinks before letting any tool consume a checkout path."""
 
     path = (repo / arg).resolve()
     if not path.is_relative_to(repo):
         raise WitnessError(f"{what} {arg!r} resolves outside the checkout")
-    if not path.is_file() and not (what == "--tests" and path.is_dir()):
+    if missing_ok and not path.exists():
+        return path
+    if path.is_dir() and what in ("--tests", "--python-path"):
+        return path
+    if what == "--python-path" or not path.is_file():
         raise WitnessError(f"invalid {what} path {arg!r} in {repo}")
     return path
 
