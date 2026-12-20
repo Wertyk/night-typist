@@ -46,6 +46,17 @@ function needsCodeChange(reason: string) {
     )
   );
 }
+function explainedOmission(entry: string) {
+  const split = entry.indexOf(": ");
+  if (split < 0) return null;
+  const reason = entry.slice(split + 2).trim();
+  if (!reason || /\bno reason (?:was )?(?:supplied|given)\b/i.test(reason)) return null;
+  return { name: entry.slice(0, split), reason };
+}
+function prerequisite(example: Example) {
+  if (!example.reason.endsWith("…") && needsCodeChange(example.reason)) return example;
+  return { ...example, reason: "Adding this hint requires changing code first." };
+}
 export function omissions(facts: MorningFacts) {
   const examples = new Map<string, Example>();
   const prerequisites = new Map<string, Example>();
@@ -54,26 +65,20 @@ export function omissions(facts: MorningFacts) {
   const rows = facts.libraries.flatMap((l) => l.rows).filter((row) => row.merged);
   for (const row of rows) {
     for (const entry of row.omitted) {
-      const split = entry.indexOf(": ");
-      const reason = split < 0 ? "" : entry.slice(split + 2).trim();
-      if (!reason || /\bno reason (?:was )?(?:supplied|given)\b/i.test(reason)) {
+      const omission = explainedOmission(entry);
+      if (!omission) {
         unexplained++;
         continue;
       }
       deliberate++;
-      const summary = explanation(reason);
-      const example = { row, name: entry.slice(0, split), reason: summary };
+      const summary = explanation(omission.reason);
+      const example = { row, name: omission.name, reason: summary };
       if (!examples.has(summary)) examples.set(summary, example);
-      if (needsCodeChange(reason) && !prerequisites.has(summary)) {
-        const complete = !summary.endsWith("…") && needsCodeChange(summary);
-        prerequisites.set(summary, {
-          ...example,
-          reason: complete ? summary : "Adding this hint requires changing code first.",
-        });
-      }
+      if (needsCodeChange(omission.reason) && !prerequisites.has(summary))
+        prerequisites.set(summary, prerequisite(example));
     }
   }
   const best = (items: Map<string, Example>) =>
-    [...items.values()].sort((a, b) => relevance(b.reason) - relevance(a.reason)).slice(0, 3);
+    [...items.values()].toSorted((a, b) => relevance(b.reason) - relevance(a.reason)).slice(0, 3);
   return { deliberate, unexplained, selected: best(examples), prerequisites: best(prerequisites) };
 }

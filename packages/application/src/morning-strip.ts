@@ -33,8 +33,8 @@ function track(t: Time, x: Scale) {
   for (const gap of t.breaks ?? []) {
     const from = x(gap.from),
       to = x(gap.to);
-    parts.push(`<path class="rail" stroke="#9aa8a6" stroke-width="4" d="M${start} 50H${from}"/>`);
     parts.push(
+      `<path class="rail" stroke="#9aa8a6" stroke-width="4" d="M${start} 50H${from}"/>`,
       `<path class="outage" stroke="#c76a30" stroke-width="3" d="M${from} 45l-4 10M${to} 45l-4 10"><title>Outage ${clock(gap.from)}–${clock(gap.to)}</title></path>`,
     );
     start = to;

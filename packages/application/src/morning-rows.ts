@@ -254,7 +254,7 @@ function retriedFunction(batch: StoredBatch) {
     const names = new Set(a.certificate?.reasons.map((r) => r.function));
     for (const name of names) if (name) counts.set(name, (counts.get(name) ?? 0) + 1);
   }
-  return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0];
+  return [...counts].toSorted((a, b) => b[1] - a[1])[0]?.[0];
 }
 export function evidenceRow(
   library: string,

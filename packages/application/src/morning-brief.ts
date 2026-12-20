@@ -14,8 +14,11 @@ type Place = {
   cause?: Cause;
   issueCount?: number;
 };
+function pullReference(pr: Row["pr"]) {
+  return pr ? ` (#${pr.number})` : "";
+}
 function location({ library, file, pr }: Pick<Row, "library" | "file" | "pr">) {
-  return `In \`${library}\`, \`${file}\`${pr ? ` (#${pr.number})` : ""}`;
+  return `In \`${library}\`, \`${file}\`${pullReference(pr)}`;
 }
 function decision(cause: Cause, item: MorningFacts["groups"][number]["items"][number]): Place {
   const names = item.pr ? decisionNames(item).slice(0, 5) : [];
@@ -83,7 +86,7 @@ function findings(facts: MorningFacts) {
   return facts.catches
     .filter((c) => !codeChanged || c.reasonCode !== "mypy_error")
     .map((c) => {
-      const ref = c.pr ? ` (#${c.pr.number})` : "";
+      const ref = pullReference(c.pr);
       const message = clip(c.message, 260);
       const text =
         c.check === "Witness"

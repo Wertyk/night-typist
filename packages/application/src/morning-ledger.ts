@@ -102,8 +102,9 @@ function diagnostics(facts: MorningFacts, ink: Ink) {
     );
     if (lib.reconstructed) {
       const { baseSha, origin } = lib.reconstructed;
+      const survey = ink.link("computed later", `survey-${lib.name}.json`);
       lines.push(
-        `- Opening survey ${ink.link("computed later", `survey-${lib.name}.json`)} by the Witness at ${ink.text(baseSha.slice(0, 8))} (${ink.text(origin)}).`,
+        `- Opening survey ${survey} by the Witness at ${ink.text(baseSha.slice(0, 8))} (${ink.text(origin)}).`,
       );
     }
     if (usage)
@@ -128,7 +129,7 @@ function times({ time }: MorningFacts, ink: Ink) {
   ];
   return (
     entries
-      .sort((a, b) => a.at - b.at)
+      .toSorted((a, b) => a.at - b.at)
       .map((e) => `- ${clock(e.at)} ${e.text}`)
       .join("\n") || "No timed outcomes recorded."
   );
@@ -142,7 +143,7 @@ export function renderLedger(facts: MorningFacts) {
       (row) =>
         `- ${ink.text(row.library)} · ${ink.text(row.file)} — ${status(row)}. ${details(row, ink)}`,
     );
-  return `${[
+  const sections = [
     "# Night shift ledger",
     "[Morning report](report.md) · [Raw events](events.jsonl)",
     "Hinted and seen count new hints in merged pull requests. Any counts the last merged version of each file, not each revision. A dash means not counted.",
@@ -161,5 +162,6 @@ export function renderLedger(facts: MorningFacts) {
     diagnostics(facts, ink),
     "## Night at a glance",
     times(facts, ink),
-  ].join("\n\n")}\n`;
+  ];
+  return `${sections.join("\n\n")}\n`;
 }

@@ -14,7 +14,7 @@ function waitingFile(rows: Row[]): Highlight | undefined {
     file.pulls.add(row.pr.number);
     files.set(key, file);
   }
-  const busiest = [...files.values()].sort((a, b) => b.names.size - a.names.size)[0];
+  const busiest = [...files.values()].toSorted((a, b) => b.names.size - a.names.size)[0];
   if (!busiest) return;
   const { row, names, pulls } = busiest;
   const refs = [...pulls].map((n) => `#${n}`).join(", ");
@@ -34,12 +34,12 @@ export function hardest(rows: Row[]) {
         b.name && b.complexity ? [{ row, name: b.name, score: b.complexity }] : [],
       ),
     )
-    .sort((a, b) => b.score - a.score)[0];
+    .toSorted((a, b) => b.score - a.score)[0];
 }
 function mostTries(rows: Row[]): Highlight | undefined {
   const row = rows
     .filter((r) => r.tries > 1 && (r.retried || r.targets?.length))
-    .sort((a, b) => b.tries - a.tries)[0];
+    .toSorted((a, b) => b.tries - a.tries)[0];
   if (!row) return;
   const names = (row.retried ? [row.retried] : row.targets).map((n) => `\`${n}\``).join(", ");
   const result = row.merged ? "before merging" : "without merging";
@@ -51,7 +51,7 @@ function mostTries(rows: Row[]): Highlight | undefined {
 function slowest({ time }: MorningFacts): Highlight | undefined {
   const mark = time.marks
     ?.filter((m) => m.elapsed)
-    .sort((a, b) => (b.elapsed ?? 0) - (a.elapsed ?? 0))[0];
+    .toSorted((a, b) => (b.elapsed ?? 0) - (a.elapsed ?? 0))[0];
   if (!mark?.elapsed) return;
   const end = mark.merged ? "merge" : "handoff for review";
   return {
@@ -68,7 +68,7 @@ function quietest({ time }: MorningFacts): Highlight | undefined {
       from,
       done: time.marks.filter((m) => m.at >= from && m.at < from + hour).length,
     }));
-  const low = periods.sort((a, b) => a.done - b.done)[0];
+  const low = periods.toSorted((a, b) => a.done - b.done)[0];
   if (!low || periods.length < 2) return;
   const clock = localTime(time.zone);
   const activity = low.done ? count(low.done, "pull request") : "no pull requests";
