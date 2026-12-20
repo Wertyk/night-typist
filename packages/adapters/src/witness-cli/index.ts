@@ -71,7 +71,7 @@ export function witnessCli(options: Options): Surveyor & WitnessBench {
       : (options.pythonPath ?? []),
   );
   const prefix = ["run", "--frozen", "--project", options.witnessProject ?? "witness"];
-  async function run(args: string[]) {
+  function run(args: string[]) {
     return whileLocked(
       () => command("uv", [...prefix, "witness", ...args], process.cwd(), {}, 1_800_000),
       /directory not empty|resource busy|ENOTEMPTY|EBUSY/i,

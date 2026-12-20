@@ -113,7 +113,7 @@ async function pendingBatch(c: Crew): Promise<Active | null> {
 // Don't fetch a missing object hundreds of times: once before more work,
 // once at the library boundary, and again on a new visit after a restart.
 async function checkMerges(c: Crew, batches: StoredBatch[], checked?: Set<string>) {
-  let stopped = batches.some(unsafeMerge);
+  let stopped = batches.some((batch) => unsafeMerge(batch));
   for (const batch of batches) {
     if (batch.pullRequest?.tree !== "unverified") continue;
     if (!stopped && checked?.has(batch.batchId)) continue;

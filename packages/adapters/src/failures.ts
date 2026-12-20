@@ -33,6 +33,19 @@ function limited(headers: Headers) {
   if (left === "0" || (!left && reset)) return Math.max(0, Number(reset) * 1000 - Date.now()) || 0;
   return null;
 }
+function responseFailure(
+  service: string,
+  { status, headers }: Response,
+  ConnectionError: typeof Outage,
+) {
+  const message = `${service}: HTTP ${status}`;
+  const retry = limited(headers);
+  if (status >= 500 || status === 408) return new ConnectionError(message, retry ?? 0);
+  if (status === 429 || (status === 403 && retry !== null)) return new Outage(message, retry ?? 0);
+  if ([401, 403, 404].includes(status))
+    return new Misconfiguration(`${message}. Check the project, credentials and permissions.`);
+  return new HttpFailure(message, status);
+}
 export async function requestJson(
   service: string,
   url: string,
@@ -44,16 +57,9 @@ export async function requestJson(
   try {
     const response = await fetch(url, { signal: AbortSignal.timeout(30000), ...init });
     if (response.ok) return await response.json();
-    const { status, headers } = response;
     await response.body?.cancel();
-    if (status === 404 && allowMissing) return null;
-    const message = `${service}: HTTP ${status}`;
-    const retry = limited(headers);
-    if (status >= 500 || status === 408) throw new ConnectionError(message, retry ?? 0);
-    if (status === 429 || (status === 403 && retry !== null)) throw new Outage(message, retry ?? 0);
-    if ([401, 403, 404].includes(status))
-      throw new Misconfiguration(`${message}. Check the project, credentials and permissions.`);
-    throw new HttpFailure(message, status);
+    if (response.status === 404 && allowMissing) return null;
+    throw responseFailure(service, response, ConnectionError);
   } catch (error) {
     if (
       error instanceof TypeError ||

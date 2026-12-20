@@ -43,7 +43,7 @@ export function githubForge({
   sleep = wait,
 }: Settings): Forge {
   const leases = new Map<string, string>();
-  async function request(path: string, method = "GET", data?: object, allowMissing = false) {
+  function request(path: string, method = "GET", data?: object, allowMissing = false) {
     return requestJson(
       `GitHub ${method} ${path}`,
       `${api}/repos/${fork}/${path}`,

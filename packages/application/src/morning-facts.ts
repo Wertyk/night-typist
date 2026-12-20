@@ -30,7 +30,7 @@ function latestFiles(rows: Row[], events: JournalEvent[]) {
 }
 // The first stop on each turn decides who needs to act. A failure recording a
 // real decision doesn't undo it; the crew's second turn can reach a new one.
-function applyRecovery(rows: Row[], events: JournalEvent[], parked: Set<string>) {
+function recoveryHistory(events: JournalEvent[]) {
   const delayed = new Set<string>();
   const stops = new Map<string, string>();
   const retried = new Set<string>();
@@ -44,6 +44,10 @@ function applyRecovery(rows: Row[], events: JournalEvent[], parked: Set<string>)
     } else if ((e.step === "unexpected" || e.step === "park") && !stops.has(id))
       stops.set(id, e.step);
   }
+  return { delayed, stops, retried };
+}
+function applyRecovery(rows: Row[], events: JournalEvent[], parked: Set<string>) {
+  const { delayed, stops, retried } = recoveryHistory(events);
   for (const row of rows) {
     if (row.tree === "certified" && delayed.has(row.batchId)) row.rechecked = true;
     if (retried.has(row.batchId)) row.crewRetry = true;
@@ -66,7 +70,9 @@ function library(source: LibrarySource, events: readonly JournalEvent[]) {
     ? archiveRows(name, own, archive)
     : batches
         .filter(
-          (b) => b.pullRequest || b.state === "parked" || b.state === "merged" || b.attempts.length,
+          (b) =>
+            b.pullRequest ??
+            (b.state === "parked" || b.state === "merged" || b.attempts.length > 0),
         )
         .map((b) => evidenceRow(name, b, signatures));
   const parked = archive

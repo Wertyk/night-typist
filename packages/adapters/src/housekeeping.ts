@@ -17,24 +17,29 @@ export async function housekeeping(name: string, action: () => Promise<void>, jo
         await wait(pause);
         continue;
       }
-      const code = error instanceof Error && "code" in error ? String(error.code) : "busy";
-      const detail = `${basename(name)}: ${code}`;
-      try {
-        if (!journal) console.warn(`Cleanup deferred: ${detail}`);
-        else
-          await journal.append({
-            type: "shift",
-            step: "cleanup",
-            outcome: "deferred",
-            batch: null,
-            attempt: null,
-            evidence: { detail },
-          });
-      } catch {
-        console.warn(`Cleanup deferred: ${detail}`);
-      }
+      await reportDeferred(name, error, journal);
       return false;
     }
+  }
+}
+
+async function reportDeferred(name: string, error: unknown, journal?: Journal) {
+  const value = error instanceof Error && "code" in error ? error.code : undefined;
+  const code = typeof value === "string" || typeof value === "number" ? value : "busy";
+  const detail = `${basename(name)}: ${code}`;
+  try {
+    if (!journal) console.warn(`Cleanup deferred: ${detail}`);
+    else
+      await journal.append({
+        type: "shift",
+        step: "cleanup",
+        outcome: "deferred",
+        batch: null,
+        attempt: null,
+        evidence: { detail },
+      });
+  } catch {
+    console.warn(`Cleanup deferred: ${detail}`);
   }
 }
 

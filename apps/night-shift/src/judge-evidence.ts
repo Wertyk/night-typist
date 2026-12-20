@@ -1,7 +1,8 @@
-import { existsSync, lstatSync, mkdirSync, readdirSync, rmSync } from "node:fs";
-import { basename, join, resolve } from "node:path";
+import { existsSync, readdirSync, rmSync } from "node:fs";
+import { basename, join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { git, type Recording, readJson, writeJson } from "@night-typist/adapters";
+import { scratch } from "@night-typist/adapters/process";
 import type { Observer } from "./crew.ts";
 import { type Counts, key, type Point, resumeText } from "./judge-proof.ts";
 import { stopRecorded } from "./replay.ts";
@@ -11,19 +12,6 @@ function files(dir: string) {
 }
 // Setup and worker processes need scratch space before the first checkpoint
 // and across a fresh replay. It never contains shift evidence.
-const scratch = ".tmp";
-export function judgeTemp(root: string) {
-  let dir = resolve(root);
-  for (const name of [".local", "judge", scratch]) {
-    dir = join(dir, name);
-    mkdirSync(dir, { recursive: true, mode: 0o700 });
-    const info = lstatSync(dir);
-    const forbidden = name === scratch ? 0o077 : 0o022;
-    if (!info.isDirectory() || info.uid !== process.getuid?.() || info.mode & forbidden)
-      throw new Error("Expected a private judge temporary directory");
-  }
-  return dir;
-}
 function stateFiles(dir: string) {
   return files(dir).filter((name) => name !== scratch);
 }

@@ -6,6 +6,7 @@ import type {
   BatchStore,
   EffectLedger,
   Forge,
+  GateCheck,
   Journal,
   JournalEvent,
   PullRequest,
@@ -89,6 +90,15 @@ async function confirmedPull(
   return redeliver(deps, batchId, pr.value);
 }
 
+function gateResult(check: GateCheck, headSha: string, baseline: readonly Issue[]): GateResult {
+  return {
+    status: check.status === "blind" ? "timeout" : check.status,
+    headSha,
+    ...splitIssues(check.issues, baseline),
+    ...(check.feedback ? { feedback: check.feedback } : {}),
+  };
+}
+
 async function poll(
   deps: AwaitGateDeps,
   ref: AttemptRef,
@@ -117,15 +127,8 @@ async function poll(
     baseline ??= await deps.qualityGate.baselineIssues(file);
     const pr = pull.value;
     const check = await deps.qualityGate.gate(pr, headSha, timeoutMs);
-    if (check.status !== "blind" || deps.expired?.()) {
-      const gate: GateResult = {
-        status: check.status === "blind" ? "timeout" : check.status,
-        headSha,
-        ...splitIssues(check.issues, baseline),
-        ...(check.feedback ? { feedback: check.feedback } : {}),
-      };
-      return success({ pr, gate });
-    }
+    if (check.status !== "blind" || deps.expired?.())
+      return success({ pr, gate: gateResult(check, headSha, baseline) });
     if (retry) {
       // A person could have closed or merged it during the last wait.
       pull = await confirmedPull(deps, ref.batchId, published, false);

@@ -62,10 +62,8 @@ export function judge(
       ],
       attempt,
     );
-  if (gate.status === "failed") {
-    return gate.oldIssues.length
-      ? { kind: "human", reason: "Quality gate failed on old debt only" }
-      : retryOrHuman(gate.feedback?.length ? gate.feedback : ["Quality gate failed"], attempt);
-  }
-  return { kind: "merge" };
+  if (gate.status !== "failed") return { kind: "merge" };
+  if (gate.oldIssues.length)
+    return { kind: "human", reason: "Quality gate failed on old debt only" };
+  return retryOrHuman(gate.feedback?.length ? gate.feedback : ["Quality gate failed"], attempt);
 }

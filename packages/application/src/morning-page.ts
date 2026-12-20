@@ -237,7 +237,8 @@ function trust(f: MorningFacts, ink: Ink) {
   return lines;
 }
 function progress(l: LibraryFacts, ink: Ink) {
-  const status = l.stopped ? " · work stopped" : l.error ? " · setup failed" : "";
+  const setup = l.error ? " · setup failed" : "";
+  const status = l.stopped ? " · work stopped" : setup;
   const name = ink.link(l.name, "ledger.md");
   const unknown = l.started ? "Unknown" : "Not started";
   return [

@@ -92,6 +92,13 @@ export function unsafeMerge({ pullRequest: pr, file }: StoredBatch) {
   );
 }
 
+function mergeDetail(batch: StoredBatch, pr: PullRequest) {
+  if (pr.tree === "unverified") return "Merge tree comparison pending";
+  return unsafeMerge({ ...batch, pullRequest: pr })
+    ? "Library stopped: merge could not be certified"
+    : "Merge certified against its parent";
+}
+
 export async function reportMerge(journal: Journal, batch: StoredBatch, pr: PullRequest) {
   if (!pr.tree || pr.tree === "certified") return;
   const outcome = pr.tree === "moved" ? "merged_on_moved_base" : "merge_tree_unverified";
@@ -112,12 +119,7 @@ export async function reportMerge(journal: Journal, batch: StoredBatch, pr: Pull
       merge,
       parent: pr.parent ?? "",
       witness: verdict ?? "unverified",
-      detail:
-        pr.tree === "unverified"
-          ? "Merge tree comparison pending"
-          : unsafeMerge({ ...batch, pullRequest: pr })
-            ? "Library stopped: merge could not be certified"
-            : "Merge certified against its parent",
+      detail: mergeDetail(batch, pr),
     },
   });
 }

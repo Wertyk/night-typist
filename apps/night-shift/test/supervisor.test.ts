@@ -101,7 +101,7 @@ if (${detach}) {
       if (!entry.isFile()) continue;
       const path = join(entry.parentPath, entry.name);
       if (path === join(dir, ".env") && source !== "missing") {
-        expect(readFileSync(path, "utf8") === dotenv).toBe(true);
+        expect(readFileSync(path, "utf8")).toBe(dotenv);
       } else {
         expect(readFileSync(path).includes(token)).toBe(false);
       }

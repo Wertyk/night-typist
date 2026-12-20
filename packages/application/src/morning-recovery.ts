@@ -20,6 +20,12 @@ function secondTry(row: Row, ink: Ink) {
   if (row.waiting) return `${first} On the second try we left the change for review.`;
   return `${first} We made a second try.`;
 }
+function rowRecoveries(row: Row, ink: Ink, add: (kind: string, line: string) => void) {
+  if (row.tree === "moved") add(row.certificate ? "verified" : "failed", comparison(row, ink));
+  if (row.tree === "unverified" || row.rechecked)
+    add(row.rechecked ? "matched" : "pending", comparison(row, ink));
+  if (row.crewRetry) add(row.crewError ? "failed retry" : "retry", secondTry(row, ink));
+}
 // Give each outcome room on the short page. The ledger lists every change.
 export function recoveryLines(facts: MorningFacts, ink: Ink, compact = false) {
   const seen = new Set<string>();
@@ -33,12 +39,7 @@ export function recoveryLines(facts: MorningFacts, ink: Ink, compact = false) {
   for (const lib of facts.libraries) {
     if (lib.stopped)
       add("stop", `We stopped work on ${ink.code(lib.name)} because we could not verify a merge.`);
-    for (const row of lib.rows) {
-      if (row.tree === "moved") add(row.certificate ? "verified" : "failed", comparison(row, ink));
-      if (row.tree === "unverified" || row.rechecked)
-        add(row.rechecked ? "matched" : "pending", comparison(row, ink));
-      if (row.crewRetry) add(row.crewError ? "failed retry" : "retry", secondTry(row, ink));
-    }
+    for (const row of lib.rows) rowRecoveries(row, ink, add);
   }
   if (more) lines.push(ink.link(`${more} more in the ledger`, "ledger.md#shift-record"));
   return lines;
