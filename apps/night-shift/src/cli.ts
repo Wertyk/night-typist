@@ -4,13 +4,14 @@ import { parseArgs } from "node:util";
 import {
   acquireLock,
   Misconfiguration,
-  readJournal,
   readJson,
   readShift,
   recordShift,
 } from "@night-typist/adapters";
 import { doctor } from "./doctor.ts";
-import { report, start } from "./night.ts";
+import { snapshot, writeMorning } from "./morning.ts";
+import { start } from "./night.ts";
+import { recoverOpenings } from "./opening-survey.ts";
 import { banner } from "./replay.ts";
 
 function number(value: string | undefined, defaultValue: number) {
@@ -27,14 +28,6 @@ function localBanner(config: ReturnType<typeof readShift>, root: string, state: 
     return !Array.isArray(readJson(path));
   });
   return bundled ? banner.join("\n") : "Local mode: answers are recorded. No network or keys.";
-}
-function rebuild(output: string) {
-  if (!existsSync(join(output, "events.jsonl"))) throw new Error("Unknown shift");
-  const { events } = readJournal(output);
-  const summary = events.findLast((e) => e.step === "summary")?.evidence.report;
-  if (!summary) throw new Error("Shift has no completed report");
-  report(output, JSON.parse(summary));
-  return 0;
 }
 function shiftId(id: string) {
   if (!/^[a-zA-Z0-9][\w.-]*$/.test(id)) throw new Error("Invalid shift id");
@@ -93,7 +86,19 @@ export async function main(
   );
   const output = resolve(root, "runs", id),
     state = resolve(root, ".local", id);
-  if (command === "report") return rebuild(output);
+  if (command === "report") {
+    const report = snapshot(output, state, id);
+    if (values.config)
+      await recoverOpenings(
+        output,
+        state,
+        id,
+        report.facts,
+        readShift(resolve(root, values.config)),
+      );
+    writeMorning(output, report);
+    return 0;
+  }
   if (command !== "start" || !values.config)
     throw new Error("Expected start --config <file> or report --shift <id>");
   const local = values.local ?? false;

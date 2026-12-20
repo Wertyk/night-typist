@@ -87,7 +87,7 @@ export function parseResult(code: number, stdout: string, stderr: string): Typis
   const omissions = Object.fromEntries(
     Array.from((result?.final_text ?? "").matchAll(/^OMITTED ([\w.]+): (.+)$/gm), (m) => [
       m[1],
-      m[2]?.slice(0, 300),
+      m[2],
     ]),
   );
   return {

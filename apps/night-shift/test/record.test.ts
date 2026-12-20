@@ -10,8 +10,10 @@ import {
   sqliteState,
   writeJson,
 } from "@night-typist/adapters";
-import { expect, it, onTestFinished } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
+import * as agents from "../src/agents.ts";
 import { main } from "../src/cli.ts";
+import { banner } from "../src/replay.ts";
 
 async function fixture() {
   const root = mkdtempSync(join(tmpdir(), "capture-"));
@@ -237,12 +239,24 @@ it("replays real edits through the supervisor, Witness and reviewer, using the b
   const recordings = join(f.out, "recording.json"),
     { target } = readRecording(recordings);
   writeJson(join(f.root, "play.json"), { targets: [{ ...target, recordings }] });
+  const log = vi.spyOn(console, "log");
+  const provider = vi.spyOn(agents, "provider");
+  onTestFinished(() => {
+    vi.restoreAllMocks();
+  });
   expect(
     await main(
       ["start", "--local", "--config", "play.json", "--shift", "play", "--max-batches", "1"],
       f.root,
     ),
   ).toBe(0);
+  expect(log).toHaveBeenCalledWith(banner.join("\n"));
+  expect(provider.mock.calls.some(([local]) => !local)).toBe(false);
+  const page = readFileSync(join(f.root, "runs/play/report.md"), "utf8");
+  expect(page).toContain(
+    "The shift has ended. The ledger links the merged changes to their checks.",
+  );
+  expect(page).toContain("Written by the Reporter");
   const state = join(f.root, ".local/play/pkg"),
     remote = join(state, "remote.git");
   const db = sqliteState(state);
