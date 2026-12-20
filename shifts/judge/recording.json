@@ -1,0 +1,211 @@
+{
+  "version": 1,
+  "shift": "night-1",
+  "snapshot": true,
+  "target": {
+    "name": "sqlparse",
+    "fork": "Wertyk/sqlparse",
+    "base": "master",
+    "project": "Wertyk_sqlparse",
+    "files": ["sqlparse/**/*.py"],
+    "tests": ["tests"],
+    "pythonPath": ["."],
+    "minPython": "3.10",
+    "maxFunctions": 3
+  },
+  "baseSha": "727a6df5cd63ea7a51a23fe5d08ab15bda81d9ef",
+  "startedAt": "2026-12-20T14:59:27.950Z",
+  "endedAt": "2026-12-20T15:05:48.490Z",
+  "batches": [
+    {
+      "batchId": "grouping-afdd4c03",
+      "file": "sqlparse/engine/grouping.py",
+      "functions": [
+        {
+          "qualname": "_group",
+          "annotated": false,
+          "complexity": 9,
+          "line": 503
+        }
+      ],
+      "outcome": "merged",
+      "brief": "Annotate _group in sqlparse/engine/grouping.py.",
+      "briefSource": "selection",
+      "attempts": [
+        {
+          "patch": "diff --git a/sqlparse/engine/grouping.py b/sqlparse/engine/grouping.py\nindex ce7a53f..867b039 100644\n--- a/sqlparse/engine/grouping.py\n+++ b/sqlparse/engine/grouping.py\n@@ -523,12 +523,12 @@ def _group(tlist: sql.TokenList,\n             f\"Maximum number of tokens exceeded ({MAX_GROUPING_TOKENS}).\"\n         )\n \n-    tidx_offset = 0\n+    tidx_offset: int = 0\n     pidx, prev_ = None, None\n     token_list = list(tlist)\n \n     for idx, token in enumerate(token_list):\n-        tidx = idx - tidx_offset\n+        tidx: int = idx - tidx_offset\n         if tidx < 0:  # tidx shouldn't get negative\n             continue\n \n",
+          "pullRequest": "https://github.com/Wertyk/sqlparse/pull/15",
+          "review": null,
+          "gate": {
+            "status": "passed",
+            "oldIssues": [],
+            "newIssues": []
+          }
+        }
+      ]
+    },
+    {
+      "batchId": "statement_splitter-7dbb6a1c",
+      "file": "sqlparse/engine/statement_splitter.py",
+      "functions": [
+        {
+          "qualname": "StatementSplitter._handle_closing_keyword",
+          "annotated": false,
+          "complexity": 13,
+          "line": 51
+        },
+        {
+          "qualname": "StatementSplitter._change_splitlevel",
+          "annotated": false,
+          "complexity": 15,
+          "line": 80
+        },
+        {
+          "qualname": "StatementSplitter.process",
+          "annotated": false,
+          "complexity": 9,
+          "line": 151
+        }
+      ],
+      "outcome": "parked",
+      "brief": "Annotate StatementSplitter._handle_closing_keyword, StatementSplitter._change_splitlevel, StatementSplitter.process in sqlparse/engine/statement_splitter.py.",
+      "briefSource": "selection",
+      "attempts": [
+        {
+          "patch": "diff --git a/sqlparse/engine/statement_splitter.py b/sqlparse/engine/statement_splitter.py\nindex bc57d17..2127e73 100644\n--- a/sqlparse/engine/statement_splitter.py\n+++ b/sqlparse/engine/statement_splitter.py\n@@ -5,6 +5,10 @@\n # This module is part of python-sqlparse and is released under\n # the BSD License: https://opensource.org/licenses/BSD-3-Clause\n \n+from __future__ import annotations\n+\n+from collections.abc import Iterable, Iterator\n+\n from sqlparse import sql\n from sqlparse import tokens as T\n \n@@ -48,7 +52,7 @@ class StatementSplitter:\n             return 1\n         return None\n \n-    def _handle_closing_keyword(self, unified):\n+    def _handle_closing_keyword(self, unified: str) -> int:\n         \"\"\"Handle closing keywords for blocks\"\"\"\n         if unified == 'END IF':\n             if self._block_stack and self._block_stack[-1] == 'IF':\n@@ -77,7 +81,7 @@ class StatementSplitter:\n             return -1\n         return 0\n \n-    def _change_splitlevel(self, ttype, value):\n+    def _change_splitlevel(self, ttype: T._TokenType, value: str) -> int:\n         \"\"\"Get the new split level (increase, decrease or remain equal)\"\"\"\n \n         # Semicolon resets unconfirmed loop starters\n@@ -148,7 +152,9 @@ class StatementSplitter:\n         # Handle closing keywords\n         return self._handle_closing_keyword(unified)\n \n-    def process(self, stream):\n+    def process(\n+        self, stream: Iterable[tuple[T._TokenType, str]]\n+    ) -> Iterator[sql.Statement]:\n         \"\"\"Process the stream\"\"\"\n         EOS_TTYPE = T.Whitespace, T.Comment.Single\n \n",
+          "pullRequest": "https://github.com/Wertyk/sqlparse/pull/12",
+          "review": null,
+          "gate": {
+            "status": "failed",
+            "oldIssues": [
+              {
+                "rule": "python:S3776",
+                "file": "sqlparse/engine/statement_splitter.py",
+                "message": "Refactor this function to reduce its Cognitive Complexity from 23 to the 15 allowed.",
+                "line": 55
+              },
+              {
+                "rule": "python:S3776",
+                "file": "sqlparse/engine/statement_splitter.py",
+                "message": "Refactor this function to reduce its Cognitive Complexity from 31 to the 15 allowed.",
+                "line": 84
+              },
+              {
+                "rule": "python:S3776",
+                "file": "sqlparse/engine/statement_splitter.py",
+                "message": "Refactor this function to reduce its Cognitive Complexity from 18 to the 15 allowed.",
+                "line": 155
+              }
+            ],
+            "newIssues": []
+          }
+        }
+      ]
+    },
+    {
+      "batchId": "aligned_indent-44480061",
+      "file": "sqlparse/filters/aligned_indent.py",
+      "functions": [
+        {
+          "qualname": "AlignedIndentFilter._process_parenthesis",
+          "annotated": false,
+          "complexity": 2,
+          "line": 49
+        },
+        {
+          "qualname": "AlignedIndentFilter._process_identifierlist",
+          "annotated": false,
+          "complexity": 2,
+          "line": 61
+        },
+        {
+          "qualname": "AlignedIndentFilter._process_case",
+          "annotated": false,
+          "complexity": 8,
+          "line": 68
+        }
+      ],
+      "outcome": "merged",
+      "brief": "Annotate AlignedIndentFilter._process_parenthesis, AlignedIndentFilter._process_identifierlist, AlignedIndentFilter._process_case in sqlparse/filters/aligned_indent.py.",
+      "briefSource": "selection",
+      "attempts": [
+        {
+          "patch": "diff --git a/sqlparse/filters/aligned_indent.py b/sqlparse/filters/aligned_indent.py\nindex 34f34c0..b81a1f2 100644\n--- a/sqlparse/filters/aligned_indent.py\n+++ b/sqlparse/filters/aligned_indent.py\n@@ -5,6 +5,8 @@\n # This module is part of python-sqlparse and is released under\n # the BSD License: https://opensource.org/licenses/BSD-3-Clause\n \n+from __future__ import annotations\n+\n from sqlparse import sql\n from sqlparse import tokens as T\n from sqlparse.utils import indent, offset\n@@ -46,7 +48,7 @@ class AlignedIndentFilter:\n         # process the main query body\n         self._process(sql.TokenList(tlist.tokens))\n \n-    def _process_parenthesis(self, tlist):\n+    def _process_parenthesis(self, tlist: sql.TokenList) -> None:\n         # if this isn't a subquery, don't re-indent\n         _, token = tlist.token_next_by(m=(T.DML, 'SELECT'))\n         if token is not None:\n@@ -58,14 +60,14 @@ class AlignedIndentFilter:\n             # de-indent last parenthesis\n             tlist.insert_before(tlist[-1], self.nl())\n \n-    def _process_identifierlist(self, tlist):\n+    def _process_identifierlist(self, tlist: sql.IdentifierList) -> None:\n         # columns being selected\n         identifiers = list(tlist.get_identifiers())\n         identifiers.pop(0)\n         [tlist.insert_before(token, self.nl()) for token in identifiers]\n         self._process_default(tlist)\n \n-    def _process_case(self, tlist):\n+    def _process_case(self, tlist: sql.Case) -> None:\n         offset_ = len('case ') + len('when ')\n         cases = tlist.get_cases(skip_ws=True)\n         # align the end as well\n",
+          "pullRequest": "https://github.com/Wertyk/sqlparse/pull/16",
+          "review": null,
+          "gate": {
+            "status": "passed",
+            "oldIssues": [],
+            "newIssues": []
+          }
+        }
+      ]
+    },
+    {
+      "batchId": "cli-b3cfc1b2",
+      "file": "sqlparse/cli.py",
+      "functions": [
+        {
+          "qualname": "main",
+          "annotated": false,
+          "complexity": 6,
+          "line": 228
+        }
+      ],
+      "outcome": "merged",
+      "brief": "Annotate main in sqlparse/cli.py.",
+      "briefSource": "selection",
+      "attempts": [
+        {
+          "patch": "diff --git a/sqlparse/cli.py b/sqlparse/cli.py\nindex ff0ba7c..e6011a2 100644\n--- a/sqlparse/cli.py\n+++ b/sqlparse/cli.py\n@@ -21,6 +21,7 @@ from __future__ import annotations\n \n import argparse\n import sys\n+from collections.abc import Sequence\n from io import TextIOWrapper\n \n import sqlparse\n@@ -225,7 +226,7 @@ def _process_file(filename: str, args: argparse.Namespace) -> int:\n     return 0\n \n \n-def main(args=None) -> int:\n+def main(args: Sequence[str] | argparse.Namespace | None = None) -> int:\n     parser = create_parser()\n     args = parser.parse_args(args)\n \n",
+          "pullRequest": "https://github.com/Wertyk/sqlparse/pull/17",
+          "review": null,
+          "gate": {
+            "status": "passed",
+            "oldIssues": [],
+            "newIssues": []
+          }
+        }
+      ]
+    },
+    {
+      "batchId": "statement_splitter-161e1f7b",
+      "file": "sqlparse/engine/statement_splitter.py",
+      "functions": [
+        {
+          "qualname": "StatementSplitter.__init__",
+          "annotated": false,
+          "complexity": 1,
+          "line": 15
+        },
+        {
+          "qualname": "StatementSplitter._reset",
+          "annotated": false,
+          "complexity": 1,
+          "line": 18
+        },
+        {
+          "qualname": "StatementSplitter._handle_nested_block",
+          "annotated": false,
+          "complexity": 7,
+          "line": 30
+        }
+      ],
+      "outcome": "merged",
+      "brief": "Annotate StatementSplitter.__init__, StatementSplitter._reset, StatementSplitter._handle_nested_block in sqlparse/engine/statement_splitter.py.",
+      "briefSource": "selection",
+      "attempts": [
+        {
+          "patch": "diff --git a/sqlparse/engine/statement_splitter.py b/sqlparse/engine/statement_splitter.py\nindex bc57d17..e64178b 100644\n--- a/sqlparse/engine/statement_splitter.py\n+++ b/sqlparse/engine/statement_splitter.py\n@@ -5,6 +5,10 @@\n # This module is part of python-sqlparse and is released under\n # the BSD License: https://opensource.org/licenses/BSD-3-Clause\n \n+from __future__ import annotations\n+\n+from typing import List, Optional\n+\n from sqlparse import sql\n from sqlparse import tokens as T\n \n@@ -12,22 +16,22 @@ from sqlparse import tokens as T\n class StatementSplitter:\n     \"\"\"Filter that split stream at individual statements\"\"\"\n \n-    def __init__(self):\n+    def __init__(self) -> None:\n         self._reset()\n \n-    def _reset(self):\n+    def _reset(self) -> None:\n         \"\"\"Set the filter attributes to its default values\"\"\"\n-        self._block_stack = []\n-        self._parenthesis_level = 0\n-        self._unconfirmed_start = None\n-        self._is_create = False\n-        self._seen_begin = False\n+        self._block_stack: List[str] = []\n+        self._parenthesis_level: int = 0\n+        self._unconfirmed_start: Optional[str] = None\n+        self._is_create: bool = False\n+        self._seen_begin: bool = False\n \n-        self.consume_ws = False\n-        self.tokens = []\n-        self.level = 0\n+        self.consume_ws: bool = False\n+        self.tokens: List[sql.Token] = []\n+        self.level: int = 0\n \n-    def _handle_nested_block(self, unified):\n+    def _handle_nested_block(self, unified: str) -> Optional[int]:\n         \"\"\"Check for nested loop or control structures inside a block\"\"\"\n         if unified == 'FOR':\n             self._unconfirmed_start = 'FOR'\n",
+          "pullRequest": "https://github.com/Wertyk/sqlparse/pull/18",
+          "review": null,
+          "gate": {
+            "status": "passed",
+            "oldIssues": [],
+            "newIssues": []
+          }
+        }
+      ]
+    }
+  ]
+}
