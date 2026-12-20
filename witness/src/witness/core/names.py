@@ -48,6 +48,7 @@ _TYPING_INTRODUCED: dict[str, tuple[int, int]] = {
     "ReadOnly": (3, 13),
 }
 
+_HINT_MODULES = ("typing", "collections.abc")
 _COLLECTIONS_INTRODUCED: dict[str, tuple[int, int]] = {
     "Collection": (3, 6),
     "Reversible": (3, 6),
@@ -131,11 +132,7 @@ def is_future_annotations(node: ast.stmt) -> bool:
 
 
 def _is_typing_import(node: ast.stmt) -> bool:
-    return (
-        isinstance(node, ast.ImportFrom)
-        and node.level == 0
-        and node.module in ("typing", "collections.abc")
-    )
+    return isinstance(node, ast.ImportFrom) and node.level == 0 and node.module in _HINT_MODULES
 
 
 def _is_type_checking_block(node: ast.stmt) -> bool:
@@ -196,7 +193,7 @@ def _qualified_name(expr: ast.expr, bindings: dict[str, str]) -> str:
 
 def _eager_reference_supported(name: str, minimum: tuple[int, int]) -> bool:
     module, _, attr = name.rpartition(".")
-    if module in ("typing", "collections.abc"):
+    if module in _HINT_MODULES:
         return typing_name_available(module, attr, minimum)
     if module in ("", "builtins") and attr in ("ExceptionGroup", "BaseExceptionGroup"):
         return minimum >= (3, 11)
@@ -301,9 +298,7 @@ def classify_addition(
         if not _imports_available(node, min_python):
             return "unavailable_import"
         return _collision(node, base_names)
-    if isinstance(node, ast.Import) and all(
-        a.name in ("typing", "collections.abc") for a in node.names
-    ):
+    if isinstance(node, ast.Import) and all(a.name in _HINT_MODULES for a in node.names):
         return _collision(node, base_names)
     if _is_type_checking_block(node):
         return _collision(node, base_names)

@@ -142,3 +142,73 @@ could not show, because they all ran with a temporary directory inside the proje
 5. The message "could not import on 3.11; check the uv interpreter and retry" reaches the Typist, who can do nothing about it. A missing interpreter is a fault of the machine: exit code 2 (error of the Witness), not a verdict about the change.
 
 Write into the proof section what was run with which `TMPDIR` and `HOME`. `pnpm check:witness` and the adapter tests pass, and additionally once with `TMPDIR=/var/folders/...` (the system default, unset your override). Do not commit.
+
+## Review, round 3: the wrong kind of careful
+
+With the rules of this brief all 61 commits of the night in sqlparse and all 20 in toolz are certified again. In cachetools 4 of 16 go to a human: "`cachetools` looks up names dynamically and can see the new bindings". That is wrong. The file has
+
+```python
+copy.__dict__.update(self.__dict__)
+self.__dict__.update(state)
+```
+
+and the change added `_LFU = TypeVar("_LFU", bound="LFUCache")` at module level. The dictionary of an instance does not contain the names of the module. `_dynamic_lookup` takes every `.__dict__` for a module's. In boltons
+10 of 30 files have such a line, so a third of the next night would go to a human for nothing, and a maintainer who is asked for nothing stops reading.
+
+- `X.__dict__`, `vars(X)` and `dir(X)` count only if `X` can be a module: an imported module, `sys.modules[...]`, the result of `import_module`/`__import__`, or a name whose value cannot be told and that is neither a parameter like `self`/`cls`, nor
+  an instance or class of this module, nor a function. For a class the question is another one: did the change add names to **that class** or its annotations?
+- A parameter that is a module in some call of the repository (`register(sys.modules[__name__])`) still counts.
+- All 18 cases of `.local/review/round3.py` and all named cases stay as they are. Add both directions as tests: instance, class, module, module passed as an argument.
+- Proof: the 16 commits of cachetools (`.local/review/cachetools`, each against its parent, options from `shifts/night-1.json`), and for `.local/review/boltons` one harmless hint **with a new TypeVar** in each file: table with the count per verdict, and the
+  reason for each that is not certified. Each must be one a maintainer would accept.
+
+Before you finish, run `analyze_code_snippet` of the `sonarqube` MCP server on each Python and TypeScript file this branch changes against `origin/main` (project `Wertyk_night-typist`; the server may need a moment after its start) and fix what it
+finds at the cause. Then `pnpm check:witness` once. Do not commit.
+
+### Proof after round 3
+
+The Witness now checks whose namespace is read. In cachetools, `cls = type(self)` and
+`copy = cls.__new__(cls)` make `copy` another instance. Neither side of the dictionary update
+can see a module-level `_LFU`. Class dictionary reads are checked against changes to that
+class's fields, not hints on its methods. A parameter is not automatically safe: the Witness
+follows repository calls, including aliases, forwarded arguments and constructors.
+
+I ran full `witness certify` calls one at a time in disposable copies under `.local`, using
+`TMPDIR=$PWD/.local`, the normal `HOME` (`~`) and `shifts/night-1.json`. For cachetools I took
+all `Annotate` / `Add type hints` subjects on the supplied `origin/master`, each against its
+first parent, with `--tests tests --python-path src --min-python 3.11`. The snapshot contained
+two more commits than the brief. Every pair imported on 3.11–3.14.
+
+| Target | Judged | `certified` | `needs_human` | `rejected` | Witness error |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| cachetools, first 16 (`5cf2a22` through `edb57b3`) | 16 | 16 | 0 | 0 | 0 |
+| cachetools, later `1b169c1` and `0567f36` | 2 | 2 | 0 | 0 | 0 |
+| boltons, all `boltons/*.py` at `cbb0dd4` | 30 | 27 | 2 | 1 | 0 |
+
+For boltons, each of the 30 independent preview heads added the future import, `from typing
+import TypeVar`, `_WitnessT = TypeVar("_WitnessT")` and one return hint. The function-free
+`__init__.py` instead got `__version__: str` on its existing assignment. I used `--tests tests
+--min-python 3.7 --static-only 3.7`. The first trial used overly broad `object` returns in
+places where callers needed narrower types. I corrected the sample hints or chose an existing
+method with a known return type (e.g. `__len__` → `int`) and reran the whole matrix. No tests
+or target logic changed. Twenty-eight files imported on 3.8–3.14; `iterutils.py` again had
+matching errors and no successful imports. `funcutils.py` was rejected before the import stage.
+
+| File and hint site | Verdict | Reason |
+| --- | --- | --- |
+| `deprutils.py`, `DeprecatableModule.__init__` | `needs_human` | `deprecate_module_member` passes `sys.modules[mod_name]` to the constructor. It copies **the module's** dictionary into the wrapper, including any new bindings. |
+| `namedutils.py`, `namedtuple` | `needs_human` | Both class factories use `exec` on generated source. They inherit the new annotations future flag. |
+| `funcutils.py`, `inspect_formatargspec` | `rejected` | The existing file-wide collision check finds the future import's `annotations` in a parameter of that name. That check is conservative, not proof of shadowing. Independently, the file reads `__annotations__`, `signature` and `getfullargspec`, and compiles and executes generated code under the new flag. |
+
+`.local/review/round3.py` returned **18/18** with no Witness errors. The adapter suite passed
+32 tests with one worker; Biome on the adapter changes and `pnpm check:types` passed. After the
+Sonar fixes, one `pnpm check:witness` run passed Ruff, formatting, mypy and **522 tests**,
+including the named cases. Combined statement and branch coverage was **94.51%** (3,290/3,481).
+
+For `Wertyk_night-typist` I invoked the installed SonarQube MCP server's `analyze_code_snippet`
+tool in process, with complete file contents and separate `MAIN` / `TEST` scopes. The initial
+scan against `origin/main` covered 29 Python and 13 TypeScript files. It found ten issues:
+five overly complex functions, a duplicated literal, a probe swallowing process exits, an
+unnecessary `async`, a redundant optional type and an ambiguous interpreter-path conversion.
+After refactoring, a rescan still flagged two complex functions and a repeated instance marker.
+The final results for all 42 files were clean. These were snippet analyses, not a hosted gate.

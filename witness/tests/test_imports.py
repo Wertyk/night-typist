@@ -61,6 +61,16 @@ def test_failed_probe_is_not_a_matching_error(tmp_path: Path) -> None:
     assert reasons[0].code == "import_unverified"
 
 
+@pytest.mark.parametrize("signal", ["SystemExit(0)", "SystemExit(1)", "KeyboardInterrupt()"])
+def test_interrupted_probes_are_not_matching_import_errors(tmp_path: Path, signal: str) -> None:
+    from witness.checks.imports import compare_imports
+
+    (tmp_path / "m.py").write_text(f"raise {signal}")
+    versions, reasons = compare_imports(tmp_path, tmp_path, "m.py", (".",), 14, set())
+    assert versions == []
+    assert [r.code for r in reasons] == ["import_unverified"]
+
+
 def test_matching_import_errors_are_not_successful_imports(tmp_path: Path) -> None:
     from witness.checks.imports import compare_imports
 

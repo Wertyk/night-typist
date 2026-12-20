@@ -8,9 +8,10 @@ from collections.abc import Iterator
 from functools import cached_property
 
 from witness.core.annotations import Function, functions
-from witness.core.bindings import Bindings, from_module, in_scope
+from witness.core.bindings import INSTANCE_SUFFIX, Bindings, from_module, in_scope
 from witness.core.readers import (
     ReaderFinding,
+    changed_class_fields,
     changed_functions,
     changed_objects,
     read_target,
@@ -136,9 +137,42 @@ class _Repository:
             if isinstance(node, ast.ImportFrom) and node.names[0].name == "*"
         }
 
-    def namespace(self, target: str, additions: set[str]) -> Iterator[ReaderFinding]:
-        if not additions:
+    def namespace(
+        self, target: str, additions: set[str], readers: _LibraryReaders, fields: set[str]
+    ) -> Iterator[ReaderFinding]:
+        if not additions and not fields:
             return
+        affected: set[str] = set()
+        for origin, module, names in self._propagate(target, additions):
+            affected.add(module)
+            if module != target and (shadowed := self._shadowed(module, origin, names)):
+                conflicts = ", ".join(sorted(shadowed))
+                yield ReaderFinding(f"star import in `{module}` may shadow {conflicts}", None, None)
+        yield from self._dynamic_findings(readers, affected, fields)
+
+    def _dynamic_findings(
+        self, readers: _LibraryReaders, affected: set[str], fields: set[str]
+    ) -> Iterator[ReaderFinding]:
+        for module, tree in self.modules.items():
+            if module not in readers.modules and module not in affected:
+                continue
+            # A test may consume a wildcard without contributing calls to the library graph.
+            scope = (
+                readers
+                if module in readers.modules
+                else _LibraryReaders({module: tree}, self.packages)
+            )
+            for line, obj in _namespace_reads(tree, self.bindings(module)):
+                if owner := scope.observed(module, obj, affected, fields):
+                    yield ReaderFinding(
+                        f"`{module}` looks up names dynamically and can see changes to `{owner}`",
+                        line,
+                        None,
+                    )
+                    break
+
+    def _propagate(self, target: str, additions: set[str]) -> Iterator[tuple[str, str, set[str]]]:
+        """Follow only new names that survive each wildcard import."""
         edges = self.consumers()
         seen: dict[str, set[str]] = defaultdict(set)
         queue = [(target, target, additions)]
@@ -148,22 +182,15 @@ class _Repository:
             if not names:
                 continue
             seen[module].update(names)
-            tree = self.modules[module]
-            if module != target and (shadowed := self._shadowed(module, origin, names)):
-                conflicts = ", ".join(sorted(shadowed))
-                yield ReaderFinding(f"star import in `{module}` may shadow {conflicts}", None, None)
-            if line := _dynamic_lookup(tree, self.bindings(module)):
-                yield ReaderFinding(
-                    f"`{module}` looks up names dynamically and can see the new bindings",
-                    line,
-                    None,
-                )
-            public = _exports(tree, names)
+            yield origin, module, names
+            public = _exports(self.modules[module], names)
             queue.extend((module, consumer, public) for consumer in edges[module])
 
 
-def _arguments(fn: Function, call: ast.Call) -> Iterator[tuple[str, ast.expr]]:
+def _arguments(fn: Function, call: ast.Call, bound: bool) -> Iterator[tuple[str, ast.expr]]:
     positional = [*fn.args.posonlyargs, *fn.args.args]
+    if bound:
+        positional = positional[1:]
     for arg, value in zip(positional, call.args, strict=False):
         yield arg.arg, value
     for keyword in call.keywords:
@@ -206,23 +233,66 @@ class _LibraryReaders(_Repository):
         for module, tree in self.modules.items():
             bindings = self.bindings(module)
             for call in (n for n in ast.walk(tree) if isinstance(n, ast.Call)):
-                for name in self._origins(bindings.names(call.func)):
+                for name in self._origins(bindings.values(call.func)):
                     yield name, call, bindings
+
+    def _callees(self, path: str) -> Iterator[tuple[str, Function, bool]]:
+        if path in self._classes:
+            for method in ("__init__", "__new__"):
+                name = f"{path}.{method}"
+                if name in self._functions:
+                    yield name, self._functions[name], True
+            return
+        name = path.replace(INSTANCE_SUFFIX + ".", ".")
+        if fn := self._functions.get(name):
+            owner, _ = self._owner("", name)
+            decorators = {p.rpartition(".")[2] for p in self.bindings(owner).decorators(fn)}
+            bound = "classmethod" in decorators or (
+                name != path and "staticmethod" not in decorators
+            )
+            yield name, fn, bound
+
+    def _defaults(self, name: str, fn: Function) -> Iterator[tuple[str, set[str]]]:
+        owner, _ = self._owner("", name)
+        bindings = self.bindings(owner)
+        args = fn.args
+        positional = [*args.posonlyargs, *args.args]
+        for param, value in zip(reversed(positional), reversed(args.defaults), strict=False):
+            yield param.arg, bindings.values(value, at=fn)
+        for param, default in zip(args.kwonlyargs, args.kw_defaults, strict=True):
+            if default is not None:
+                yield param.arg, bindings.values(default, at=fn)
+
+    def _call_arguments(self) -> Iterator[tuple[str, set[str]]]:
+        for path, call, bindings in self._calls():
+            for name, fn, bound in self._callees(path):
+                supplied = dict(_arguments(fn, call, bound))
+                for param, expr in supplied.items():
+                    yield f"{name}.<arg>.{param}", bindings.values(expr)
+                for param, values in self._defaults(name, fn):
+                    if param not in supplied:
+                        yield f"{name}.<arg>.{param}", values
 
     @cached_property
     def actuals(self) -> dict[str, set[str]]:
-        """Index calls by qualified callee and formal, not just by function name."""
-        definitions = {
-            f"{name}.{qualname}": fn
-            for name, tree in self.modules.items()
-            for qualname, fn in functions(tree)
-        }
+        """Index calls by qualified callee and formal, including implicit subclass hooks."""
         actuals: dict[str, set[str]] = defaultdict(set)
-        for name, call, bindings in self._calls():
-            if fn := definitions.get(name):
-                for param, expr in _arguments(fn, call):
-                    actuals[f"{name}.<arg>.{param}"].update(bindings.names(expr))
+        for param, values in self._call_arguments():
+            actuals[param].update(values)
+        for child, parent in self._bases():
+            hook = f"{parent}.__init_subclass__"
+            if method := self._functions.get(hook):
+                positional = method.args.posonlyargs or method.args.args
+                if positional:
+                    actuals[f"{hook}.<arg>.{positional[0].arg}"].add(child)
         return actuals
+
+    def _bases(self) -> Iterator[tuple[str, str]]:
+        for bindings in self._bindings.values():
+            for child, cls in bindings.classes.items():
+                for base in cls.bases:
+                    for parent in self._origins(bindings.names(base, at=cls)):
+                        yield child, parent
 
     def _reaches(self, references: set[str], changed: set[str]) -> str | None:
         pending = list(references)
@@ -237,6 +307,41 @@ class _LibraryReaders(_Repository):
                 if marker and key not in seen:
                     seen.add(key)
                     pending.extend(value + dot + rest for value in self.actuals.get(key, ()))
+        return None
+
+    @cached_property
+    def _classes(self) -> set[str]:
+        return {name for b in self._bindings.values() for name in b.classes}
+
+    @cached_property
+    def _functions(self) -> dict[str, Function]:
+        return {path: fn for b in self._bindings.values() for path, fn in b.functions.items()}
+
+    def _possible_module(self, path: str) -> bool:
+        constructor = path.removesuffix(INSTANCE_SUFFIX)
+        if constructor in self._classes or constructor.endswith(".__class__"):
+            return False
+        if path.replace(INSTANCE_SUFFIX + ".", ".") in self._functions or path == "<literal>":
+            return False
+        _, marker, param = path.partition(".<arg>.")
+        return not marker or "." in param
+
+    def observed(
+        self, module: str, obj: ast.expr | None, affected: set[str], fields: set[str]
+    ) -> str | None:
+        """Unknowns matter locally. Outside, require a path back to a changed namespace."""
+        local = module in affected
+        if obj is None:
+            return module if local else None
+        origins = self.bindings(module).values(obj)
+        if name := self._reaches(origins, affected | fields):
+            return name
+        if local:
+            if any(map(self._possible_module, origins)):
+                return module
+            imported = {name for b in self._bindings.values() for name in b.imports}
+            if self._reaches(origins, imported | {"<module>"}):
+                return module
         return None
 
     def findings(self, base: ast.Module, target: str) -> Iterator[ReaderFinding]:
@@ -284,25 +389,18 @@ def _exports(tree: ast.Module, names: set[str]) -> set[str]:
     return {name for name in names if not name.startswith("_")}
 
 
-def _self_reference(node: ast.AST, bindings: Bindings) -> bool:
-    if isinstance(node, ast.Subscript):
-        return "sys.modules" in bindings.names(node.value) and "__name__" in bindings.names(
-            node.slice
-        )
-    if not isinstance(node, ast.Call) or not node.args:
-        return False
-    loaders = {"sys.modules.get", "importlib.import_module", "__import__", "builtins.__import__"}
-    return bool(loaders & bindings.names(node.func)) and "__name__" in bindings.names(node.args[0])
-
-
-def _namespace_call(node: ast.Call, bindings: Bindings, top: bool) -> bool:
+def _namespace_call(
+    node: ast.Call, bindings: Bindings, top: bool
+) -> Iterator[tuple[int, ast.expr | None]]:
     names = {path.removeprefix("builtins.") for path in bindings.names(node.func)}
-    if "globals" in names:
-        return True
-    return top and (bool(names & {"locals", "vars"}) or ("dir" in names and not node.args))
+    if node.args and names & {"dir", "vars"}:
+        yield node.lineno, node.args[0]
+    elif "globals" in names or (top and names & {"locals", "vars", "dir"}):
+        yield node.lineno, None
 
 
-def _dynamic_lookup(tree: ast.Module, bindings: Bindings) -> int | None:
+def _namespace_reads(tree: ast.Module, bindings: Bindings) -> Iterator[tuple[int, ast.expr | None]]:
+    """None denotes the current module; otherwise check the actual receiver."""
     top = set(in_scope(tree))
     # A cached property storing obj.__dict__[key] does not read the previous value.
     # Augmented assignments and dictionary accesses on the right still do.
@@ -314,13 +412,19 @@ def _dynamic_lookup(tree: ast.Module, bindings: Bindings) -> int | None:
         if isinstance(target, ast.Subscript)
     }
     for node in ast.walk(tree):
-        if isinstance(node, ast.Attribute) and node.attr == "__dict__" and node not in stores:
-            return node.lineno
-        if isinstance(node, ast.expr) and _self_reference(node, bindings):
-            return node.lineno
-        if isinstance(node, ast.Call) and _namespace_call(node, bindings, node in top):
-            return node.lineno
-    return None
+        if not isinstance(node, ast.expr) or node in stores:
+            continue
+        if (
+            isinstance(node, ast.Attribute)
+            and node.attr == "__dict__"
+            and isinstance(node.ctx, ast.Load)
+        ):
+            yield node.lineno, node.value
+        key = bindings.module_key(node, node)
+        if key and "__name__" in bindings.names(key):
+            yield node.lineno, None
+        if isinstance(node, ast.Call):
+            yield from _namespace_call(node, bindings, node in top)
 
 
 def repository_findings(
@@ -334,8 +438,9 @@ def repository_findings(
     repo = _Repository(modules, packages or set())
     library = {name: tree for name, tree in modules.items() if not tests or name not in tests}
     readers = _LibraryReaders(library, repo.packages)
+    fields = {f"{target}.{name}" for name in changed_class_fields(base, modules[target])}
     return [
         *repo.decorators(base, target),
-        *repo.namespace(target, additions),
+        *repo.namespace(target, additions, readers, fields),
         *readers.findings(base, target),
     ]

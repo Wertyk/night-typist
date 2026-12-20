@@ -307,6 +307,30 @@ def test_class_field_reader(tmp_path: Path) -> None:
     )
 
 
+@pytest.mark.parametrize(
+    "call, expected",
+    [("register(Box())", 0), ("register(Box)", 0), ("register(sys.modules[__name__])", 3)],
+)
+def test_typevar_and_namespace_argument(tmp_path: Path, call: str, expected: int) -> None:
+    source = (
+        "import sys\nfrom typing import TypeVar\nfrom lib import register\n"
+        "class Box:\n    def clone(self):\n        cls = type(self)\n"
+        "        copy = cls.__new__(cls)\n        copy.__dict__.update(self.__dict__)\n"
+        f"        return copy\n{call}\n"
+    )
+    head = source.replace("class Box:", "_T = TypeVar('_T', bound='Box')\nclass Box:").replace(
+        "clone(self)", "clone(self: _T) -> _T"
+    )
+    judge(
+        tmp_path,
+        FUTURE + source,
+        FUTURE + head,
+        expected,
+        {"lib.py": "def register(obj): return obj.__dict__.get('_T')\n"},
+        "runtime_reader" if expected else None,
+    )
+
+
 def test_safe_aliases_and_consumers(tmp_path: Path) -> None:
     source = "from helper import tag as deco\n__all__ = ['f']\n@deco\n"
     extra = {

@@ -4,6 +4,7 @@ import { z } from "zod";
 import { command, executable } from "../process.ts";
 
 export const pythonVersion = z.string().regex(/^3\.(?:[789]|1[0-4])$/);
+export const staticOnlyPython = z.array(pythonVersion).optional();
 export const interpreters = z.record(pythonVersion, z.string().refine(isAbsolute));
 export type Interpreters = z.infer<typeof interpreters>;
 
@@ -11,7 +12,7 @@ export type Interpreters = z.infer<typeof interpreters>;
 // JSON (including the shift's configuration hash), and out of user input.
 export const surveyedPython = Symbol("Witness interpreter inventory");
 export type PythonOptions = {
-  staticOnlyPython?: readonly string[] | undefined;
+  staticOnlyPython?: Readonly<z.infer<typeof staticOnlyPython>>;
   [surveyedPython]?: Interpreters;
 };
 
@@ -77,6 +78,9 @@ export async function managedPython(project: string, tmpdir: string) {
 export function pythonFlags(options: PythonOptions, paths = options[surveyedPython]) {
   return [
     ...(options.staticOnlyPython ?? []).flatMap((v) => ["--static-only", v]),
-    ...Object.entries(paths ?? {}).flatMap(([v, path]) => ["--interpreter", `${v}=${path}`]),
+    ...Object.entries<string>(paths ?? {}).flatMap(([v, path]) => [
+      "--interpreter",
+      `${v}=${path}`,
+    ]),
   ];
 }

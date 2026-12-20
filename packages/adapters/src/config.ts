@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { Misconfiguration } from "./failures.ts";
 import { readJson } from "./journal/index.ts";
-import { type PythonOptions, pythonVersion } from "./witness-cli/python.ts";
+import { type PythonOptions, pythonVersion, staticOnlyPython } from "./witness-cli/python.ts";
 
 const paths = z
   .array(
@@ -21,7 +21,7 @@ export const recordedTarget = z
     tests: paths,
     pythonPath: paths.default(["."]),
     minPython: pythonVersion,
-    staticOnlyPython: z.array(pythonVersion).optional(),
+    staticOnlyPython,
     maxFunctions: z.number().int().min(1).max(5),
   })
   .refine(

@@ -411,6 +411,14 @@ def _check_comments(base: str, head: str, checks: list[Check], reasons: list[Rea
         checks.append(Check(name="comments", status="passed"))
 
 
+def _check_typing_binding(head: ast.Module, addition: ast.stmt) -> bool:
+    if isinstance(addition, ast.If):
+        return genuine_typing_binding(head, "TYPE_CHECKING", addition.lineno)
+    if isinstance(addition, ast.Assign):
+        return genuine_typing_binding(head, "TypeVar", addition.lineno)
+    return True
+
+
 def _classify_comparison(
     comparison: CompareResult,
     base_names: set[str],
@@ -436,10 +444,8 @@ def _classify_comparison(
         )
     for addition in comparison.additions:
         code = classify_addition(addition, base_names, min_python, bindings=bindings)
-        if not code and isinstance(addition, (ast.If, ast.Assign)):
-            name = "TYPE_CHECKING" if isinstance(addition, ast.If) else "TypeVar"
-            if not genuine_typing_binding(head, name, addition.lineno):
-                code = "logic_changed"
+        if code is None and not _check_typing_binding(head, addition):
+            code = "logic_changed"
         if code is not None:
             reasons.append(_addition_reason(code, addition))
             break

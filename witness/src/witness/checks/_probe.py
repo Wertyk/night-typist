@@ -91,7 +91,7 @@ def snapshot(module: ModuleType) -> dict[str, Any]:
 def probe(name: str, target: str) -> dict[str, Any]:
     try:
         module = importlib.import_module(name)
-    except BaseException as exc:
+    except Exception as exc:
         return {"error": f"{_kind(exc)}: {exc}"}
     if not module.__file__ or not os.path.samefile(module.__file__, target):
         raise ImportError("import resolved to a different file")

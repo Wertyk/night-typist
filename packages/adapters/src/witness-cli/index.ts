@@ -76,7 +76,7 @@ export function witnessCli(options: Options) {
       : (options.pythonPath ?? []),
   );
   const prefix = ["run", "--project", options.witnessProject ?? "witness"];
-  async function run(args: string[]) {
+  function run(args: string[]) {
     return command("uv", [...prefix, "witness", ...args], process.cwd(), {}, 1_800_000);
   }
   async function invoke<T>(args: string[], decode: (text: string, code: number) => T) {

@@ -191,7 +191,12 @@ def test_dynamic_module_surface(expr: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "source", ["dir(other)", "def f(): return dir()", "import sys\nx = sys.modules['other']"]
+    "source",
+    [
+        "class other: pass\ndir(other)",
+        "def f(): return dir()",
+        "import sys\nx = sys.modules['other']",
+    ],
 )
 def test_only_module_dir_can_see_new_names(source: str) -> None:
     from witness.core.repository import repository_findings
@@ -273,8 +278,212 @@ def _library_finding(source: str) -> bool:
 def test_instance_cache_write_is_not_a_namespace_read(body: str, reads: bool) -> None:
     from witness.core.repository import repository_findings
 
-    tree = ast.parse(f"def cache(obj, key): {body}")
+    tree = ast.parse(f"import settings\ndef cache(obj, key): {body}\ncache(settings, 'key')")
     assert bool(repository_findings(tree, "m", {"m": tree}, {"List"})) == reads
+
+
+@pytest.mark.parametrize("lookup", ["x.__dict__", "vars(x)", "dir(x)"])
+@pytest.mark.parametrize(
+    "setup, reads",
+    [
+        ("class Box: pass\nx = Box()", False),
+        ("x = None", False),
+        ("x = {}", False),
+        ("x = lambda: None", False),
+        ("class Box:\n    def f(self): pass\nx = Box().f", False),
+        ("class Box: pass\nx = Box", False),
+        ("def f(): pass\nx = f", False),
+        ("import settings as x", True),
+        ("import sys as s\nx = s.modules[key]", True),
+        ("from importlib import import_module as load\nx = load('m')", True),
+        ("x = __import__('m')", True),
+        ("x = resolve()", True),
+        ("class Box: pass\nx = Box()\nif flag: import config as x", True),
+        ("", True),
+    ],
+)
+def test_namespace_receiver(setup: str, lookup: str, reads: bool) -> None:
+    from witness.core.repository import repository_findings
+
+    tree = ast.parse(f"{setup}\n{lookup}")
+    assert bool(repository_findings(tree, "m", {"m": tree}, {"_T"})) == reads
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "def save(self): return self.__dict__",
+        "def method(self): return self.method.__dict__",
+        "@classmethod\n    def make(cls): return vars(cls())",
+        "@classmethod\n    def build(cls): return cls.__new__(cls).__dict__",
+        "def names(self): return vars(self), dir(self)",
+        "def restore(self, state): self.__dict__.update(state)",
+        "def clone(self):\n        cls = type(self)\n        copy = cls.__new__(cls)\n"
+        "        copy.__dict__.update(self.__dict__)",
+        "@classmethod\n    def names(cls): return vars(cls), cls.__dict__",
+        "def nested(self):\n        def inner(): pass\n        return inner.__dict__",
+    ],
+)
+def test_instance_and_class_do_not_gain_module_bindings(body: str) -> None:
+    from witness.core.repository import repository_findings
+
+    tree = ast.parse(f"class Box:\n    {body}")
+    assert not repository_findings(tree, "m", {"m": tree}, {"_T"})
+
+
+@pytest.mark.parametrize(
+    "lookup, reads",
+    [
+        ("Box.__dict__", True),
+        ("vars(Box)", True),
+        ("dir(Box)", True),
+        ("alias = Box\nvars(alias)", True),
+        ("Other.__dict__", False),
+        ("vars(Box())", False),
+    ],
+)
+def test_only_the_observed_class_acquires_fields(lookup: str, reads: bool) -> None:
+    from witness.core.repository import repository_findings
+
+    source = f"class Box: x = 1\nclass Other: pass\n{lookup}"
+    head = ast.parse(source.replace("x =", "x: int ="))
+    assert bool(repository_findings(ast.parse(source), "m", {"m": head}, set())) == reads
+
+
+@pytest.mark.parametrize("lookup", ["vars(cls)", "cls.__dict__", "dir(cls)"])
+def test_classmethod_sees_fields_not_method_hints(lookup: str) -> None:
+    from witness.core.repository import repository_findings
+
+    source = f"class C:\n    x = 1\n    @classmethod\n    def fields(cls): return {lookup}"
+    annotations = ast.parse(source.replace("x =", "x: int ="))
+    method = ast.parse(source.replace("fields(cls)", "fields(cls) -> object"))
+    assert repository_findings(ast.parse(source), "m", {"m": annotations}, set())
+    assert not repository_findings(ast.parse(source), "m", {"m": method}, {"_T"})
+
+
+@pytest.mark.parametrize("lookup", ["value.__dict__", "vars(value)", "dir(value)"])
+@pytest.mark.parametrize(
+    "call, reads",
+    [
+        ("", False),
+        ("import m\nrun(m)", True),
+        ("import m\nrun(m.Box())", False),
+        ("import m\nrun(m.Box)", False),
+        ("import other\nrun(other)", False),
+        ("import sys\nrun(sys.modules['m'])", True),
+        ("from importlib import import_module\nrun(import_module('m'))", True),
+    ],
+)
+def test_repository_module_argument(lookup: str, call: str, reads: bool) -> None:
+    from witness.core.repository import repository_findings
+
+    tree = ast.parse("class Box: pass")
+    modules = {
+        "m": tree,
+        "observer": ast.parse(f"def register(self):\n    value = self\n    return {lookup}"),
+        "client": ast.parse(
+            "from observer import register as watch\ndef run(obj): watch(self=obj)\n" + call
+        ),
+    }
+    assert bool(repository_findings(tree, "m", modules, {"_T"})) == reads
+
+
+@pytest.mark.parametrize(
+    "setup",
+    [
+        "import types as actual",
+        "import sys as s\nactual = s.modules[key]",
+        "from importlib import import_module as load\nactual = load(name)",
+        "actual = __import__(name)",
+    ],
+)
+def test_module_passed_to_local_reader_from_another_file(setup: str) -> None:
+    from witness.core.repository import repository_findings
+
+    tree = ast.parse("def register(obj): return vars(obj)")
+    caller = ast.parse(f"import m\n{setup}\nm.register(actual)")
+    assert repository_findings(tree, "m", {"m": tree, "caller": caller}, {"_T"})
+
+
+@pytest.mark.parametrize(
+    "use",
+    [
+        "Registry(mod)",
+        "Registry().add(mod)",
+        "instance = Registry()\ninstance.add(mod)",
+        "Registry.add(Registry(), mod)",
+        "Registry.collect(mod)",
+    ],
+)
+@pytest.mark.parametrize("actual, reads", [("sys.modules[key]", True), ("Box()", False)])
+def test_module_argument_in_methods(use: str, actual: str, reads: bool) -> None:
+    from witness.core.repository import repository_findings
+
+    tree = ast.parse(
+        "import sys\nclass Box: pass\nclass Registry:\n"
+        "    def __init__(self, value=None):\n        if value: self.names = vars(value)\n"
+        "    def add(self, value): return value.__dict__\n"
+        "    @classmethod\n    def collect(cls, value): return dir(value)\n"
+        f"mod = {actual}\n{use}"
+    )
+    assert bool(repository_findings(tree, "m", {"m": tree}, {"_T"})) == reads
+
+
+@pytest.mark.parametrize("receiver", ["type(self)", "self.__class__"])
+def test_instance_can_inspect_its_class(receiver: str) -> None:
+    from witness.core.repository import repository_findings
+
+    source = f"class C:\n    x = 1\n    def fields(self): return vars({receiver})"
+    base = ast.parse(source)
+    head = ast.parse(source.replace("x =", "x: int ="))
+    assert not repository_findings(base, "m", {"m": base}, {"_T"})
+    assert repository_findings(base, "m", {"m": head}, set())
+
+
+@pytest.mark.parametrize("new", ["x: int = 1", "x = 1; y = 2"])
+def test_qualified_local_class_namespace(new: str) -> None:
+    from witness.core.repository import repository_findings
+
+    source = "def outer():\n    class C: x = 1\n    return vars(C)\nclass C: z = 2"
+    base = ast.parse(source)
+    head = ast.parse(source.replace("x = 1", new))
+    unrelated = ast.parse(source.replace("z = 2", "z: int = 2"))
+    assert repository_findings(base, "m", {"m": head}, set())
+    assert not repository_findings(base, "m", {"m": unrelated}, set())
+
+
+@pytest.mark.parametrize("params", ["cls", "cls, /"])
+def test_init_subclass_reads_the_new_subclass_namespace(params: str) -> None:
+    from witness.core.repository import repository_findings
+
+    source = "from lib import Base\nclass C(Base): x = 1\nclass D: y = 2"
+    lib = ast.parse(f"class Base:\n    def __init_subclass__({params}): return vars(cls)")
+    for key, reads in [("x", True), ("y", False)]:
+        tree = ast.parse(source.replace(f"{key} =", f"{key}: int ="))
+        modules = {"m": tree, "lib": lib}
+        assert bool(repository_findings(ast.parse(source), "m", modules, set())) == reads
+
+
+@pytest.mark.parametrize("default", ["mod", "sys.modules[name]"])
+def test_register_default_can_be_a_module(default: str) -> None:
+    from witness.core.repository import repository_findings
+
+    tree = ast.parse(
+        f"import mod, sys\ndef register(*, value={default}): return vars(value)\nregister()"
+    )
+    assert repository_findings(tree, "m", {"m": tree}, {"_T"})
+
+
+@pytest.mark.parametrize("test_module", [False, True])
+def test_instance_read_in_star_consumer(test_module: bool) -> None:
+    from witness.core.repository import repository_findings
+
+    modules = {
+        "m": ast.parse("from typing import TypeVar"),
+        "use": ast.parse("from m import *\nclass C:\n    def save(self): return self.__dict__"),
+    }
+    tests = {"use"} if test_module else set()
+    assert not repository_findings(ast.parse(""), "m", modules, {"TypeVar"}, tests=tests)
 
 
 def test_parameter_reader_called_from_the_edited_module() -> None:

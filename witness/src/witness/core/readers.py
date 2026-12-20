@@ -7,7 +7,7 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 
 from witness.core.annotations import Function, functions
-from witness.core.bindings import Bindings, in_scope
+from witness.core.bindings import Bindings, Scope, in_scope
 from witness.core.names import is_future_annotations, simple_hint
 
 
@@ -61,6 +61,14 @@ def reader(node: ast.AST, bindings: Bindings) -> str | None:
     return None
 
 
+def _namespace_owner(expr: ast.expr) -> ast.expr | None:
+    if isinstance(expr, ast.Attribute) and expr.attr == "__dict__":
+        return expr.value
+    if isinstance(expr, ast.Call) and expr.args:
+        return expr.args[0]
+    return None
+
+
 def read_target(node: ast.AST, bindings: Bindings, callees: Iterable[str]) -> ast.expr | None:
     """The object whose annotations are read, not every name in the statement."""
     if isinstance(node, ast.Attribute) and node.attr in {"__annotations__", "__annotate__"}:
@@ -72,10 +80,7 @@ def read_target(node: ast.AST, bindings: Bindings, callees: Iterable[str]) -> as
             return node.args[0]
         return next((k.value for k in node.keywords if k.arg in {"obj", "func"}), None)
     if isinstance(node, ast.Subscript) and reader(node, bindings):
-        if isinstance(node.value, ast.Attribute) and node.value.attr == "__dict__":
-            return node.value.value
-        if isinstance(node.value, ast.Call) and node.value.args:
-            return node.value.args[0]
+        return _namespace_owner(node.value)
     return None
 
 
@@ -194,29 +199,40 @@ def changed_functions(base: ast.Module, head: ast.Module) -> Iterator[tuple[str,
             yield name, new
 
 
-def _fields(scope: ast.ClassDef) -> list[str]:
-    return [ast.dump(n) for n in in_scope(scope) if isinstance(n, ast.AnnAssign)]
-
-
-def _class_fields(
-    scope: ast.Module | ast.ClassDef, prefix: str = ""
-) -> Iterator[tuple[str, list[str]]]:
+def _class_fields(scope: Scope, prefix: str = "") -> Iterator[tuple[str, set[str], list[str]]]:
     for node in in_scope(scope):
-        if isinstance(node, ast.ClassDef):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            yield from _class_fields(node, f"{prefix}{node.name}.<locals>.")
+        elif isinstance(node, ast.ClassDef):
             name = prefix + node.name
-            yield name, _fields(node)
+            fields = {
+                n.id
+                for n in in_scope(node)
+                if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)
+            }
+            hints = [ast.dump(n) for n in in_scope(node) if isinstance(n, ast.AnnAssign)]
+            yield name, fields, hints
             yield from _class_fields(node, name + ".")
+
+
+def changed_class_fields(base: ast.Module, head: ast.Module) -> set[str]:
+    """Method hints change the function, not the class dictionary."""
+    postponed = any(map(is_future_annotations, head.body)) and not any(
+        map(is_future_annotations, base.body)
+    )
+    return {
+        name
+        for (_, before, old), (name, after, new) in zip(
+            _class_fields(base), _class_fields(head), strict=False
+        )
+        if before != after or old != new or (postponed and old)
+    }
 
 
 def changed_objects(base: ast.Module, head: ast.Module, module: str) -> set[str]:
     """Include the owners of changed methods, and field-only or postponed classes."""
-    postponed = any(map(is_future_annotations, head.body)) and not any(
-        map(is_future_annotations, base.body)
-    )
     names = {name for name, _ in changed_functions(base, head)}
-    for (_, old), (name, new) in zip(_class_fields(base), _class_fields(head), strict=False):
-        if old != new or (postponed and old):
-            names.add(name)
+    names.update(changed_class_fields(base, head))
     objects = {module}
     for name in names:
         while name:
