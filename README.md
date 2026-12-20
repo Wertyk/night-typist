@@ -12,15 +12,15 @@ morning the maintainer reads one page: what changed, what needs them, what went 
 
 20 December 2026, 17:59:27 to 00:59:17 Moscow time: **6 h 59 min 49 s alone, no restart, no human.** Six forks of real libraries.
 
-| | |
-|---|---|
-| Pull requests merged | **256**, each with a certificate and a green SonarQube gate on the same commit |
-| Handed to a person | 16: 7 because SonarQube flagged complexity that was there before, 7 lost to our own housekeeping (see below), 2 others |
-| Functions that got hints | 621; real values passed through 600 of them in the tests |
-| Versions refused by the Witness | 2, both sent back with the reason; one merged on the second try, the other was lost to housekeeping |
-| Hints that say `Any` | 637 of 1,561. That is the weak spot of night 1, see below |
-| Log | [`runs/night-1/`](runs/night-1): [`night-shift.log`](runs/night-1/night-shift.log) (2,978 lines, times in UTC: 14:59:27 to 21:59:17), `events.jsonl`, every certificate, the crew's own report |
-| Morning report | [`runs/night-1/morning/report.md`](runs/night-1/morning/report.md), rebuilt later with the current report code |
+|                                 |                                                                                                                                                                                                |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Pull requests merged            | **256**, each with a certificate and a green SonarQube gate on the same commit                                                                                                                 |
+| Handed to a person              | 16: 7 because SonarQube flagged complexity that was there before, 7 lost to our own housekeeping (see below), 2 others                                                                         |
+| Functions that got hints        | 621; real values passed through 600 of them in the tests                                                                                                                                       |
+| Versions refused by the Witness | 2, both sent back with the reason; one merged on the second try, the other was lost to housekeeping                                                                                            |
+| Hints that say `Any`            | 637 of 1,561. That is the weak spot of night 1, see below                                                                                                                                      |
+| Log                             | [`runs/night-1/`](runs/night-1): [`night-shift.log`](runs/night-1/night-shift.log) (2,978 lines, times in UTC: 14:59:27 to 21:59:17), `events.jsonl`, every certificate, the crew's own report |
+| Morning report                  | [`runs/night-1/morning/report.md`](runs/night-1/morning/report.md), rebuilt later with the current report code                                                                                 |
 
 Pull requests per fork: [sqlparse](https://github.com/Wertyk/sqlparse/pulls?q=is%3Apr+is%3Amerged), [toolz](https://github.com/Wertyk/toolz/pulls?q=is%3Apr+is%3Amerged),
 [cachetools](https://github.com/Wertyk/cachetools/pulls?q=is%3Apr+is%3Amerged), [jmespath.py](https://github.com/Wertyk/jmespath.py/pulls?q=is%3Apr+is%3Amerged),
@@ -28,26 +28,26 @@ Pull requests per fork: [sqlparse](https://github.com/Wertyk/sqlparse/pulls?q=is
 
 **A second opinion.** For four of the libraries people have published stubs (typeshed and `sortedcontainers-stubs`). The crew never saw them. Where both sides are definite:
 
-| Library | Places | Same | Crew wrote `Any` where people were definite |
-|---|---:|---:|---:|
-| boltons (first 36 pull requests) | 50 | 40 | 2 |
-| python-sortedcontainers | 60 | 43 | 0 |
-| jmespath.py | 117 | 43 | 13 |
-| cachetools | 9 | 9 | 14 |
+| Library                          | Places | Same | Crew wrote `Any` where people were definite |
+| -------------------------------- | -----: | ---: | ------------------------------------------: |
+| boltons (first 36 pull requests) |     50 |   40 |                                           2 |
+| python-sortedcontainers          |     60 |   43 |                                           0 |
+| jmespath.py                      |    117 |   43 |                                          13 |
+| cachetools                       |      9 |    9 |                                          14 |
 
 Most differences in jmespath.py are `Dict[str, Any]` where typeshed has a precise `TypedDict`. The model may have seen typeshed in training; the comparison says how often the crew
 agrees with careful people, not that it is right.
 
 ## The crew
 
-| Role | Who | Does |
-|---|---|---|
-| Dispatcher | Omega agent, DeepSeek V4.1 Flash | Picks the next batch of up to three functions from facts: complexity, open SonarQube issues on those lines, tests, readers of annotations. Says in at most 50 words why and what to watch. It sees no code, so it may not prescribe types |
-| Typist | [Tirion](https://www.tirioncode.com), headless | Writes the hints in a fresh worktree: no network, no tokens, a hook that refuses every permission request. Checks its own work with `./.typist/check` until the Witness's preview certifies it |
-| Witness | Deterministic Python, [`witness/`](witness) | Compares base and head: only annotations changed, in one file; mypy has no new errors; the tests pass under a runtime recorder (typeguard) that checks hints against real values; the module imports alike on every promised Python |
-| Reviewer | Omega agent | Turns a refusal of the Witness or new SonarQube issues into one concrete instruction for the Typist, at most twice, or into a question for a person. It has no tool to approve |
-| Gate | SonarQube Cloud | Analyses the pull request in the fork. Merge needs a certificate and a passed gate **for the same commit**; status and commit are read from one answer |
-| Reporter | Omega agent | Writes the short handover note of the morning report. It may choose and phrase, never state: numbers, names and claims are checked against the facts in code |
+| Role       | Who                                            | Does                                                                                                                                                                                                                                      |
+| ---------- | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Dispatcher | Omega agent, DeepSeek V4.1 Flash               | Picks the next batch of up to three functions from facts: complexity, open SonarQube issues on those lines, tests, readers of annotations. Says in at most 50 words why and what to watch. It sees no code, so it may not prescribe types |
+| Typist     | [Tirion](https://www.tirioncode.com), headless | Writes the hints in a fresh worktree: no network, no tokens, a hook that refuses every permission request. Checks its own work with `./.typist/check` until the Witness's preview certifies it                                            |
+| Witness    | Deterministic Python, [`witness/`](witness)    | Compares base and head: only annotations changed, in one file; mypy has no new errors; the tests pass under a runtime recorder (typeguard) that checks hints against real values; the module imports alike on every promised Python       |
+| Reviewer   | Omega agent                                    | Turns a refusal of the Witness or new SonarQube issues into one concrete instruction for the Typist, at most twice, or into a question for a person. It has no tool to approve                                                            |
+| Gate       | SonarQube Cloud                                | Analyses the pull request in the fork. Merge needs a certificate and a passed gate **for the same commit**; status and commit are read from one answer                                                                                    |
+| Reporter   | Omega agent                                    | Writes the short handover note of the morning report. It may choose and phrase, never state: numbers, names and claims are checked against the facts in code                                                                              |
 
 Each batch is one Omega workflow (`dispatch → claim → annotate → certify → publish → gate → merge → record`, with a review loop back to the Typist) with checkpoints and Omega's
 durable tool journal. A SQLite ledger records every outside action before it happens and asks GitHub what really happened before it repeats anything. Pull the plug at any moment and
