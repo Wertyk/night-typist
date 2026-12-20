@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import os
 import re
+import sys
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 from witness.checks.process import run
+from witness.checks.sources import source_roots
 from witness.errors import WitnessError
 
 
@@ -51,6 +55,7 @@ def run_mypy(
     file: str,
     cache_dir: Path,
     *,
+    python_path: Sequence[str] = (".",),
     timeout: float = 300.0,
 ) -> list[MypyError]:
     """Run mypy with ``--check-untyped-defs`` on ``file`` inside ``directory``.
@@ -59,19 +64,28 @@ def run_mypy(
     configuration is ignored.
     """
 
+    directory = directory.resolve()
+    cache_dir = cache_dir.resolve()
     config = _empty_config(cache_dir)
+    roots = source_roots(directory, python_path)
+    env = dict(os.environ, MYPYPATH=os.pathsep.join(map(str, roots)), PYTHONDONTWRITEBYTECODE="1")
+    # Pass the file, not -m <module>: a sibling .pyi must not hide the edited .py.
     proc = run(
         [
+            sys.executable,
+            "-m",
             "mypy",
+            "--explicit-package-bases",
             "--check-untyped-defs",
             "--no-incremental",
             "--cache-dir",
             str(cache_dir / "cache"),
             "--config-file",
             str(config),
-            file,
+            str(directory / file),
         ],
-        cwd=str(directory),
+        cwd=str(cache_dir),
+        env=env,
         timeout=timeout,
     )
 

@@ -165,6 +165,15 @@ def _is_typevar_assignment(node: ast.stmt) -> bool:
     return isinstance(name_arg, str) and name_arg == target.id
 
 
+def _module_binding(alias: ast.alias) -> tuple[str, str]:
+    """`import a.b` binds a; `import a.b as c` binds c to a.b."""
+
+    if alias.asname:
+        return alias.asname, alias.name
+    root = alias.name.partition(".")[0]
+    return root, root
+
+
 def import_bindings(tree: ast.Module) -> dict[str, str]:
     """Resolve module-level aliases used by eager TypeVar arguments."""
 
@@ -174,9 +183,7 @@ def import_bindings(tree: ast.Module) -> dict[str, str]:
             for alias in stmt.names:
                 bindings[alias.asname or alias.name] = f"{stmt.module}.{alias.name}"
         elif isinstance(stmt, ast.Import):
-            for alias in stmt.names:
-                root = alias.name.partition(".")[0]
-                bindings[alias.asname or root] = alias.name if alias.asname else root
+            bindings.update(_module_binding(alias) for alias in stmt.names)
     return bindings
 
 
@@ -224,6 +231,12 @@ def _typevar_supported(
     return True
 
 
+def _imports_available(node: ast.ImportFrom, minimum: tuple[int, int]) -> bool:
+    assert node.module is not None
+    module = node.module
+    return all(typing_name_available(module, alias.name, minimum) for alias in node.names)
+
+
 def classify_addition(
     node: ast.stmt,
     base_names: set[str],
@@ -254,11 +267,8 @@ def classify_addition(
         return _collision(node, base_names)
     if _is_typing_import(node):
         assert isinstance(node, ast.ImportFrom)
-        module = node.module or ""
-        for alias in node.names:
-            original = alias.name
-            if not typing_name_available(module, original, min_python):
-                return "unavailable_import"
+        if not _imports_available(node, min_python):
+            return "unavailable_import"
         return _collision(node, base_names)
     if _is_type_checking_block(node):
         return _collision(node, base_names)
