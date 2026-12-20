@@ -1,0 +1,33 @@
+# Node
+node_modules/
+*.log
+
+# Coverage
+coverage/
+coverage.xml
+*.lcov
+.coverage
+.coverage.*
+htmlcov/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+
+# Private checkpoints and databases
+.local/
+
+# Editors and OS
+.DS_Store
+.idea/
+.vscode/
