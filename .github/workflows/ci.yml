@@ -38,6 +38,11 @@ jobs:
           enable-cache: true
           python-version: "3.14"
 
+      - name: Secure the uv directory for the judge
+        run: |
+          uv_path=$(readlink -f "$(command -v uv)")
+          chmod go-w "$(dirname "$uv_path")"
+
       - name: Install Node dependencies
         run: pnpm install --frozen-lockfile
 
