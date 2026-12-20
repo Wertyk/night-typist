@@ -1,0 +1,3449 @@
+{
+  "schema_version": 1,
+  "base": "19a3a05d5eeeb0894dbf5b52b2778121b326a652",
+  "head": "4c6bbe981a6b477b56d9f377c1f90dad3e46969e",
+  "stubs": {
+    "package": "types-cachetools",
+    "version": "7.0.0.20260713"
+  },
+  "totals": {
+    "same": 9,
+    "wider": 0,
+    "narrower": 0,
+    "different": 0,
+    "gave_up": 14,
+    "open": 64,
+    "missing": 294
+  },
+  "places": [
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "Cache.__init__",
+      "line": 48,
+      "place": "maxsize",
+      "ours": "float",
+      "theirs": "float",
+      "verdict": "same"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "Cache.__init__",
+      "line": 48,
+      "place": "getsizeof",
+      "ours": "collections.abc.Callable[[_V], float] | None",
+      "theirs": "Callable[[_VT], float] | None",
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "Cache.__init__",
+      "line": 48,
+      "place": "return",
+      "ours": "None",
+      "theirs": "None",
+      "verdict": "same"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "Cache.__repr__",
+      "line": 63,
+      "place": "return",
+      "ours": "str",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "Cache.__getitem__",
+      "line": 71,
+      "place": "key",
+      "ours": "Any",
+      "theirs": "_KT",
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "Cache.__getitem__",
+      "line": 71,
+      "place": "return",
+      "ours": "Any",
+      "theirs": "_VT",
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "Cache.__missing__",
+      "line": 124,
+      "place": "key",
+      "ours": "Any",
+      "theirs": "_KT",
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "Cache.__missing__",
+      "line": 124,
+      "place": "return",
+      "ours": "Any",
+      "theirs": "_VT",
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "Cache.__iter__",
+      "line": 127,
+      "place": "return",
+      "ours": "collections.abc.Iterator[Any]",
+      "theirs": "Iterator[_KT]",
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "Cache.__len__",
+      "line": 130,
+      "place": "return",
+      "ours": "int",
+      "theirs": "int",
+      "verdict": "same"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "Cache.__copy__",
+      "line": 137,
+      "place": "self",
+      "ours": "_C",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "Cache.__copy__",
+      "line": 137,
+      "place": "return",
+      "ours": "_C",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "Cache.get",
+      "line": 152,
+      "place": "key",
+      "ours": "_KT",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "Cache.get",
+      "line": 152,
+      "place": "default",
+      "ours": "_T | None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "Cache.get",
+      "line": 152,
+      "place": "return",
+      "ours": "_V | _T | None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "Cache.pop",
+      "line": 158,
+      "place": "key",
+      "ours": "_KT",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "Cache.pop",
+      "line": 158,
+      "place": "default",
+      "ours": "_T | object",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "Cache.pop",
+      "line": 158,
+      "place": "return",
+      "ours": "_V | _T | object",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "Cache.setdefault",
+      "line": 168,
+      "place": "key",
+      "ours": "_KT",
+      "theirs": "_KT",
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "Cache.setdefault",
+      "line": 168,
+      "place": "default",
+      "ours": "_T | None",
+      "theirs": "_VT | None",
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "Cache.setdefault",
+      "line": 168,
+      "place": "return",
+      "ours": "_V | _T | None",
+      "theirs": "_VT",
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "Cache.clear",
+      "line": 181,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "Cache.maxsize",
+      "line": 189,
+      "place": "return",
+      "ours": "float",
+      "theirs": "float",
+      "verdict": "same"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "Cache.currsize",
+      "line": 194,
+      "place": "return",
+      "ours": "float",
+      "theirs": "float",
+      "verdict": "same"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "FIFOCache.__init__",
+      "line": 207,
+      "place": "maxsize",
+      "ours": "float",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "FIFOCache.__init__",
+      "line": 207,
+      "place": "getsizeof",
+      "ours": "collections.abc.Callable[[_V], float] | None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "FIFOCache.__init__",
+      "line": 207,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "FIFOCache.__setitem__",
+      "line": 215,
+      "place": "key",
+      "ours": "_KT",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "FIFOCache.__setitem__",
+      "line": 215,
+      "place": "value",
+      "ours": "_V",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "FIFOCache.__setitem__",
+      "line": 215,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "FIFOCache.__delitem__",
+      "line": 224,
+      "place": "key",
+      "ours": "_KT",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "FIFOCache.__delitem__",
+      "line": 224,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "FIFOCache.__copy__",
+      "line": 230,
+      "place": "return",
+      "ours": "FIFOCache",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "FIFOCache.popitem",
+      "line": 235,
+      "place": "return",
+      "ours": "tuple[_KT, _V]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "FIFOCache.clear",
+      "line": 246,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "LFUCache._Link.__init__",
+      "line": 257,
+      "place": "count",
+      "ours": "int",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "LFUCache._Link.__init__",
+      "line": 257,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "LFUCache._Link.__reduce__",
+      "line": 261,
+      "place": "return",
+      "ours": "tuple[type[LFUCache._Link], tuple[int], tuple[None, dict[str, collections.OrderedDict[Any, None]]]]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "LFUCache._Link.insert",
+      "line": 264,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "LFUCache._Link.unlink",
+      "line": 269,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "LFUCache.__init__",
+      "line": 275,
+      "place": "maxsize",
+      "ours": "float",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "LFUCache.__init__",
+      "line": 275,
+      "place": "getsizeof",
+      "ours": "collections.abc.Callable[[Any], float] | None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "LFUCache.__init__",
+      "line": 275,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "LFUCache.__getitem__",
+      "line": 285,
+      "place": "key",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "LFUCache.__getitem__",
+      "line": 285,
+      "place": "return",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "LFUCache.__setitem__",
+      "line": 291,
+      "place": "key",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "LFUCache.__setitem__",
+      "line": 291,
+      "place": "value",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "LFUCache.__setitem__",
+      "line": 291,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "LFUCache.__delitem__",
+      "line": 306,
+      "place": "key",
+      "ours": "_KT",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "LFUCache.__delitem__",
+      "line": 306,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "LFUCache.__copy__",
+      "line": 315,
+      "place": "self",
+      "ours": "_LFU",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "LFUCache.__copy__",
+      "line": 315,
+      "place": "return",
+      "ours": "_LFU",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "LFUCache.__setstate__",
+      "line": 329,
+      "place": "state",
+      "ours": "dict[str, Any]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "LFUCache.__setstate__",
+      "line": 329,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "LFUCache.popitem",
+      "line": 337,
+      "place": "return",
+      "ours": "tuple[Any, Any]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "LFUCache.clear",
+      "line": 348,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "LFUCache.__touch",
+      "line": 354,
+      "place": "key",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "LFUCache.__touch",
+      "line": 354,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "LRUCache.__init__",
+      "line": 376,
+      "place": "maxsize",
+      "ours": "float",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "LRUCache.__init__",
+      "line": 376,
+      "place": "getsizeof",
+      "ours": "collections.abc.Callable[[_V], float] | None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "LRUCache.__init__",
+      "line": 376,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "LRUCache.__getitem__",
+      "line": 384,
+      "place": "key",
+      "ours": "_KT",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "LRUCache.__getitem__",
+      "line": 384,
+      "place": "cache_getitem",
+      "ours": "collections.abc.Callable[..., _V]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "LRUCache.__getitem__",
+      "line": 384,
+      "place": "return",
+      "ours": "_V",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "LRUCache.__setitem__",
+      "line": 396,
+      "place": "key",
+      "ours": "_KT",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "LRUCache.__setitem__",
+      "line": 396,
+      "place": "value",
+      "ours": "_V",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "LRUCache.__setitem__",
+      "line": 396,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "LRUCache.__delitem__",
+      "line": 406,
+      "place": "key",
+      "ours": "_KT",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "LRUCache.__delitem__",
+      "line": 406,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "LRUCache.__copy__",
+      "line": 410,
+      "place": "return",
+      "ours": "LRUCache",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "LRUCache.popitem",
+      "line": 415,
+      "place": "return",
+      "ours": "tuple[_KT, _V]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "LRUCache.clear",
+      "line": 426,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "RRCache.__init__",
+      "line": 434,
+      "place": "maxsize",
+      "ours": "float",
+      "theirs": "float",
+      "verdict": "same"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "RRCache.__init__",
+      "line": 434,
+      "place": "choice",
+      "ours": "collections.abc.Callable[[collections.abc.Sequence[Any]], Any]",
+      "theirs": "Callable[[Sequence[_KT]], _KT]",
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "RRCache.__init__",
+      "line": 434,
+      "place": "getsizeof",
+      "ours": "collections.abc.Callable[[_V], float] | None",
+      "theirs": "Callable[[_VT], float] | None",
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "RRCache.__init__",
+      "line": 434,
+      "place": "return",
+      "ours": "None",
+      "theirs": "None",
+      "verdict": "same"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "RRCache.__copy__",
+      "line": 447,
+      "place": "self",
+      "ours": "_RR",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "RRCache.__copy__",
+      "line": 447,
+      "place": "return",
+      "ours": "_RR",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "RRCache.choice",
+      "line": 454,
+      "place": "return",
+      "ours": "collections.abc.Callable[[collections.abc.Sequence[Any]], Any]",
+      "theirs": "Callable[[Sequence[_KT]], _KT]",
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "RRCache.__setitem__",
+      "line": 460,
+      "place": "key",
+      "ours": "_KT",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "RRCache.__setitem__",
+      "line": 460,
+      "place": "value",
+      "ours": "_V",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "RRCache.__setitem__",
+      "line": 460,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "RRCache.__delitem__",
+      "line": 468,
+      "place": "key",
+      "ours": "_KT",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "RRCache.__delitem__",
+      "line": 468,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "RRCache.popitem",
+      "line": 477,
+      "place": "return",
+      "ours": "tuple[_KT, _V]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "RRCache.clear",
+      "line": 487,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "_TimedCache._Timer.__init__",
+      "line": 497,
+      "place": "timer",
+      "ours": "collections.abc.Callable[[], Any]",
+      "theirs": "Callable[[], _T]",
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "_TimedCache._Timer.__init__",
+      "line": 497,
+      "place": "return",
+      "ours": "None",
+      "theirs": "None",
+      "verdict": "same"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "_TimedCache._Timer.__call__",
+      "line": 501,
+      "place": "return",
+      "ours": "Any",
+      "theirs": "_T",
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "_TimedCache._Timer.__enter__",
+      "line": 507,
+      "place": "return",
+      "ours": "Any",
+      "theirs": "_T",
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "_TimedCache._Timer.__reduce__",
+      "line": 527,
+      "place": "return",
+      "ours": "tuple[Any, tuple[Any, ...]]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "_TimedCache._Timer.__getattr__",
+      "line": 530,
+      "place": "name",
+      "ours": "str",
+      "theirs": "str",
+      "verdict": "same"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "_TimedCache._Timer.__getattr__",
+      "line": 530,
+      "place": "return",
+      "ours": "Any",
+      "theirs": "Any",
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "_TimedCache.__len__",
+      "line": 547,
+      "place": "return",
+      "ours": "int",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "_TimedCache.currsize",
+      "line": 553,
+      "place": "return",
+      "ours": "float",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "_TimedCache.timer",
+      "line": 559,
+      "place": "return",
+      "ours": "_TimedCache._Timer",
+      "theirs": "_Timer[_TT]",
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "_TimedCache.get",
+      "line": 563,
+      "place": "args",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "_TimedCache.get",
+      "line": 563,
+      "place": "kwargs",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "_TimedCache.get",
+      "line": 563,
+      "place": "return",
+      "ours": "_V | _T | None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "_TimedCache.pop",
+      "line": 567,
+      "place": "args",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "_TimedCache.pop",
+      "line": 567,
+      "place": "kwargs",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "_TimedCache.pop",
+      "line": 567,
+      "place": "return",
+      "ours": "_V | _T | object",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "_TimedCache.setdefault",
+      "line": 571,
+      "place": "args",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "_TimedCache.setdefault",
+      "line": 571,
+      "place": "kwargs",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "_TimedCache.setdefault",
+      "line": 571,
+      "place": "return",
+      "ours": "_V | _T | None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "_TimedCache.clear",
+      "line": 575,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "_TimedCache.expire",
+      "line": 581,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "TTLCache._Link.__init__",
+      "line": 591,
+      "place": "key",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "TTLCache._Link.__init__",
+      "line": 591,
+      "place": "expires",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "TTLCache._Link.__init__",
+      "line": 591,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "TTLCache._Link.__reduce__",
+      "line": 595,
+      "place": "return",
+      "ours": "tuple[type[TTLCache._Link], tuple[Any, Any]]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "TTLCache._Link.unlink",
+      "line": 598,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "TTLCache.__init__",
+      "line": 604,
+      "place": "maxsize",
+      "ours": "float",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "TTLCache.__init__",
+      "line": 604,
+      "place": "ttl",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "TTLCache.__init__",
+      "line": 604,
+      "place": "timer",
+      "ours": "collections.abc.Callable[[], Any]",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "TTLCache.__init__",
+      "line": 604,
+      "place": "getsizeof",
+      "ours": "collections.abc.Callable[[_V], float] | None",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "TTLCache.__init__",
+      "line": 604,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "TTLCache.__contains__",
+      "line": 619,
+      "place": "key",
+      "ours": "_KT",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "TTLCache.__contains__",
+      "line": 619,
+      "place": "return",
+      "ours": "bool",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "TTLCache.__getitem__",
+      "line": 627,
+      "place": "key",
+      "ours": "_KT",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "TTLCache.__getitem__",
+      "line": 627,
+      "place": "cache_getitem",
+      "ours": "collections.abc.Callable[..., _V]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "TTLCache.__getitem__",
+      "line": 627,
+      "place": "return",
+      "ours": "_V",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "TTLCache.__setitem__",
+      "line": 643,
+      "place": "key",
+      "ours": "_KT",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "TTLCache.__setitem__",
+      "line": 643,
+      "place": "value",
+      "ours": "_V",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "TTLCache.__setitem__",
+      "line": 643,
+      "place": "cache_setitem",
+      "ours": "collections.abc.Callable[..., None]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "TTLCache.__setitem__",
+      "line": 643,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "TTLCache.__delitem__",
+      "line": 673,
+      "place": "key",
+      "ours": "_KT",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "TTLCache.__delitem__",
+      "line": 673,
+      "place": "cache_delitem",
+      "ours": "collections.abc.Callable[..., None]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "TTLCache.__delitem__",
+      "line": 673,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "TTLCache.__iter__",
+      "line": 684,
+      "place": "return",
+      "ours": "collections.abc.Iterator[_KT]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "TTLCache.__copy__",
+      "line": 695,
+      "place": "self",
+      "ours": "_TTC",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "TTLCache.__copy__",
+      "line": 695,
+      "place": "return",
+      "ours": "_TTC",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "TTLCache.__setstate__",
+      "line": 714,
+      "place": "state",
+      "ours": "dict[str, Any]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "TTLCache.__setstate__",
+      "line": 714,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "TTLCache.ttl",
+      "line": 727,
+      "place": "return",
+      "ours": "Any",
+      "theirs": "Any",
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "TTLCache.expire",
+      "line": 731,
+      "place": "time",
+      "ours": "Any",
+      "theirs": "_TT | None",
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "TTLCache.popitem",
+      "line": 755,
+      "place": "return",
+      "ours": "tuple[_KT, _V]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "TTLCache.clear",
+      "line": 771,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "TLRUCache._Item.__init__",
+      "line": 787,
+      "place": "key",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "TLRUCache._Item.__init__",
+      "line": 787,
+      "place": "expires",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "TLRUCache._Item.__init__",
+      "line": 787,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "TLRUCache._Item.__lt__",
+      "line": 792,
+      "place": "other",
+      "ours": "'TLRUCache._Item'",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "TLRUCache._Item.__lt__",
+      "line": 792,
+      "place": "return",
+      "ours": "bool",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "TLRUCache.__init__",
+      "line": 795,
+      "place": "maxsize",
+      "ours": "float",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "TLRUCache.__init__",
+      "line": 795,
+      "place": "ttu",
+      "ours": "collections.abc.Callable[[Any, Any, Any], Any]",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "TLRUCache.__init__",
+      "line": 795,
+      "place": "timer",
+      "ours": "collections.abc.Callable[[], Any]",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "TLRUCache.__init__",
+      "line": 795,
+      "place": "getsizeof",
+      "ours": "collections.abc.Callable[[Any], float] | None",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "TLRUCache.__init__",
+      "line": 795,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "TLRUCache.__contains__",
+      "line": 809,
+      "place": "key",
+      "ours": "collections.abc.Hashable",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "TLRUCache.__contains__",
+      "line": 809,
+      "place": "return",
+      "ours": "bool",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "TLRUCache.__getitem__",
+      "line": 817,
+      "place": "key",
+      "ours": "collections.abc.Hashable",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "TLRUCache.__getitem__",
+      "line": 817,
+      "place": "cache_getitem",
+      "ours": "collections.abc.Callable[..., Any]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "TLRUCache.__getitem__",
+      "line": 817,
+      "place": "return",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "TLRUCache.__setitem__",
+      "line": 833,
+      "place": "key",
+      "ours": "_KT",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "TLRUCache.__setitem__",
+      "line": 833,
+      "place": "value",
+      "ours": "_V",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "TLRUCache.__setitem__",
+      "line": 833,
+      "place": "cache_setitem",
+      "ours": "collections.abc.Callable[..., None]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "TLRUCache.__setitem__",
+      "line": 833,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "TLRUCache.__delitem__",
+      "line": 857,
+      "place": "key",
+      "ours": "_KT",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "TLRUCache.__delitem__",
+      "line": 857,
+      "place": "cache_delitem",
+      "ours": "collections.abc.Callable[..., None]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "TLRUCache.__delitem__",
+      "line": 857,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "TLRUCache.__iter__",
+      "line": 870,
+      "place": "return",
+      "ours": "collections.abc.Iterator[_KT]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "TLRUCache.__copy__",
+      "line": 881,
+      "place": "return",
+      "ours": "TLRUCache",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "TLRUCache.ttu",
+      "line": 894,
+      "place": "return",
+      "ours": "collections.abc.Callable[[Any, Any, Any], Any]",
+      "theirs": "Callable[[_KT, _VT, _TT], _TT]",
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "TLRUCache.expire",
+      "line": 898,
+      "place": "time",
+      "ours": "Any",
+      "theirs": "_TT | None",
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "TLRUCache.popitem",
+      "line": 924,
+      "place": "return",
+      "ours": "tuple[Any, Any]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "TLRUCache.clear",
+      "line": 940,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "TLRUCache.__delitem",
+      "line": 945,
+      "place": "key",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "TLRUCache.__delitem",
+      "line": 945,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "CacheInfo._make_info",
+      "line": 960,
+      "place": "cls",
+      "ours": "type[CacheInfo]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "CacheInfo._make_info",
+      "line": 960,
+      "place": "cache",
+      "ours": "collections.abc.Sized",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "CacheInfo._make_info",
+      "line": 960,
+      "place": "hits",
+      "ours": "int",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "CacheInfo._make_info",
+      "line": 960,
+      "place": "misses",
+      "ours": "int",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "CacheInfo._make_info",
+      "line": 960,
+      "place": "return",
+      "ours": "CacheInfo",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "cached",
+      "line": 972,
+      "place": "cache",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "cached",
+      "line": 972,
+      "place": "key",
+      "ours": "collections.abc.Callable[..., collections.abc.Hashable]",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "cached",
+      "line": 972,
+      "place": "lock",
+      "ours": "_ContextManager[Any] | None",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "cached",
+      "line": 972,
+      "place": "condition",
+      "ours": "_ContextManager[Any] | None",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "cached",
+      "line": 972,
+      "place": "info",
+      "ours": "bool",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "cached",
+      "line": 972,
+      "place": "return",
+      "ours": "collections.abc.Callable[[_F], _F]",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "cachedmethod",
+      "line": 995,
+      "place": "cache",
+      "ours": "collections.abc.Callable[[Any], collections.abc.MutableMapping[Any, Any]] | None",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "cachedmethod",
+      "line": 995,
+      "place": "key",
+      "ours": "collections.abc.Callable[..., collections.abc.Hashable] | None",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "cachedmethod",
+      "line": 995,
+      "place": "lock",
+      "ours": "collections.abc.Callable[[Any], _ContextManager[Any]] | None",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "cachedmethod",
+      "line": 995,
+      "place": "condition",
+      "ours": "collections.abc.Callable[[Any], _ContextManager[Any]] | None",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "cachedmethod",
+      "line": 995,
+      "place": "info",
+      "ours": "bool",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/__init__.py",
+      "qualname": "cachedmethod",
+      "line": 995,
+      "place": "return",
+      "ours": "collections.abc.Callable[[_F], _F]",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/_cached.py",
+      "qualname": "_WrapperBase.__init__",
+      "line": 33,
+      "place": "func",
+      "ours": "Callable[..., Any]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cached.py",
+      "qualname": "_WrapperBase.__init__",
+      "line": 33,
+      "place": "cache",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cached.py",
+      "qualname": "_WrapperBase.__init__",
+      "line": 33,
+      "place": "key",
+      "ours": "Callable[..., Any]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cached.py",
+      "qualname": "_WrapperBase.__init__",
+      "line": 33,
+      "place": "lock",
+      "ours": "ContextManager[Any] | None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cached.py",
+      "qualname": "_WrapperBase.__init__",
+      "line": 33,
+      "place": "cond",
+      "ours": "ContextManager[Any] | None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cached.py",
+      "qualname": "_WrapperBase.__init__",
+      "line": 33,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cached.py",
+      "qualname": "_WrapperBase.__copy__",
+      "line": 53,
+      "place": "return",
+      "ours": "_WrapperBase",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cached.py",
+      "qualname": "_WrapperBase.__deepcopy__",
+      "line": 56,
+      "place": "memo",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cached.py",
+      "qualname": "_WrapperBase.__deepcopy__",
+      "line": 56,
+      "place": "return",
+      "ours": "_WrapperBase",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cached.py",
+      "qualname": "_WrapperBase.__reduce__",
+      "line": 59,
+      "place": "return",
+      "ours": "str",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cached.py",
+      "qualname": "_WrapperBase.__repr__",
+      "line": 62,
+      "place": "return",
+      "ours": "str",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cached.py",
+      "qualname": "_BasicWrapper.__init__",
+      "line": 67,
+      "place": "func",
+      "ours": "Callable[..., Any]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cached.py",
+      "qualname": "_BasicWrapper.__init__",
+      "line": 67,
+      "place": "cache",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cached.py",
+      "qualname": "_BasicWrapper.__init__",
+      "line": 67,
+      "place": "key",
+      "ours": "Callable[..., Any]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cached.py",
+      "qualname": "_BasicWrapper.__init__",
+      "line": 67,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cached.py",
+      "qualname": "_LockedWrapper.__init__",
+      "line": 75,
+      "place": "func",
+      "ours": "Callable[..., Any]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cached.py",
+      "qualname": "_LockedWrapper.__init__",
+      "line": 75,
+      "place": "cache",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cached.py",
+      "qualname": "_LockedWrapper.__init__",
+      "line": 75,
+      "place": "key",
+      "ours": "Callable[..., Any]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cached.py",
+      "qualname": "_LockedWrapper.__init__",
+      "line": 75,
+      "place": "lock",
+      "ours": "ContextManager[Any]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cached.py",
+      "qualname": "_LockedWrapper.__init__",
+      "line": 75,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cached.py",
+      "qualname": "_ConditionWrapper.__init__",
+      "line": 87,
+      "place": "func",
+      "ours": "Callable[..., Any]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cached.py",
+      "qualname": "_ConditionWrapper.__init__",
+      "line": 87,
+      "place": "cache",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cached.py",
+      "qualname": "_ConditionWrapper.__init__",
+      "line": 87,
+      "place": "key",
+      "ours": "Callable[..., Any]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cached.py",
+      "qualname": "_ConditionWrapper.__init__",
+      "line": 87,
+      "place": "lock",
+      "ours": "ContextManager[Any]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cached.py",
+      "qualname": "_ConditionWrapper.__init__",
+      "line": 87,
+      "place": "cond",
+      "ours": "ContextManager[Any]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cached.py",
+      "qualname": "_ConditionWrapper.__init__",
+      "line": 87,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cached.py",
+      "qualname": "_InfoWrapper.__init__",
+      "line": 100,
+      "place": "func",
+      "ours": "Callable[..., Any]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cached.py",
+      "qualname": "_InfoWrapper.__init__",
+      "line": 100,
+      "place": "cache",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cached.py",
+      "qualname": "_InfoWrapper.__init__",
+      "line": 100,
+      "place": "key",
+      "ours": "Callable[..., Any]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cached.py",
+      "qualname": "_InfoWrapper.__init__",
+      "line": 100,
+      "place": "info",
+      "ours": "Callable[[Any, int, int], Any]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cached.py",
+      "qualname": "_InfoWrapper.__init__",
+      "line": 100,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cached.py",
+      "qualname": "_LockedInfoWrapper.__init__",
+      "line": 112,
+      "place": "func",
+      "ours": "Callable[..., Any]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cached.py",
+      "qualname": "_LockedInfoWrapper.__init__",
+      "line": 112,
+      "place": "cache",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cached.py",
+      "qualname": "_LockedInfoWrapper.__init__",
+      "line": 112,
+      "place": "key",
+      "ours": "Callable[..., Any]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cached.py",
+      "qualname": "_LockedInfoWrapper.__init__",
+      "line": 112,
+      "place": "lock",
+      "ours": "ContextManager[Any]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cached.py",
+      "qualname": "_LockedInfoWrapper.__init__",
+      "line": 112,
+      "place": "info",
+      "ours": "Callable[[Any, int, int], Any]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cached.py",
+      "qualname": "_LockedInfoWrapper.__init__",
+      "line": 112,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cached.py",
+      "qualname": "_ConditionInfoWrapper.__init__",
+      "line": 125,
+      "place": "func",
+      "ours": "Callable[..., Any]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cached.py",
+      "qualname": "_ConditionInfoWrapper.__init__",
+      "line": 125,
+      "place": "cache",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cached.py",
+      "qualname": "_ConditionInfoWrapper.__init__",
+      "line": 125,
+      "place": "key",
+      "ours": "Callable[..., Any]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cached.py",
+      "qualname": "_ConditionInfoWrapper.__init__",
+      "line": 125,
+      "place": "lock",
+      "ours": "ContextManager[Any]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cached.py",
+      "qualname": "_ConditionInfoWrapper.__init__",
+      "line": 125,
+      "place": "cond",
+      "ours": "ContextManager[Any]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cached.py",
+      "qualname": "_ConditionInfoWrapper.__init__",
+      "line": 125,
+      "place": "info",
+      "ours": "Callable[[Any, int, int], Any]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cached.py",
+      "qualname": "_ConditionInfoWrapper.__init__",
+      "line": 125,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_WrapperBase.__init__",
+      "line": 34,
+      "place": "obj",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_WrapperBase.__init__",
+      "line": 34,
+      "place": "descriptor",
+      "ours": "_MethodDescriptor",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_WrapperBase.__init__",
+      "line": 34,
+      "place": "method",
+      "ours": "Callable[..., Any]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_WrapperBase.__init__",
+      "line": 34,
+      "place": "cache",
+      "ours": "Callable[[Any], MutableMapping[Any, Any]]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_WrapperBase.__init__",
+      "line": 34,
+      "place": "key",
+      "ours": "Callable[..., Any]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_WrapperBase.__init__",
+      "line": 34,
+      "place": "lock",
+      "ours": "Callable[[Any], ContextManager[Any]] | None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_WrapperBase.__init__",
+      "line": 34,
+      "place": "cond",
+      "ours": "Callable[[Any], ContextManager[Any]] | None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_WrapperBase.__init__",
+      "line": 34,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_WrapperBase.__reduce__",
+      "line": 52,
+      "place": "return",
+      "ours": "tuple[Callable[..., Any], tuple[Any, ...]]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_WrapperBase.__repr__",
+      "line": 59,
+      "place": "return",
+      "ours": "str",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_WrapperBase.cache",
+      "line": 64,
+      "place": "return",
+      "ours": "MutableMapping[Any, Any] | None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_WrapperBase.cache_lock",
+      "line": 68,
+      "place": "return",
+      "ours": "ContextManager[Any] | None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_WrapperBase.cache_condition",
+      "line": 72,
+      "place": "return",
+      "ours": "ContextManager[Any] | None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_WrapperBase.__none",
+      "line": 76,
+      "place": "_",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_WrapperBase.__none",
+      "line": 76,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_BasicWrapper.__init__",
+      "line": 81,
+      "place": "obj",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_BasicWrapper.__init__",
+      "line": 81,
+      "place": "descriptor",
+      "ours": "_MethodDescriptor",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_BasicWrapper.__init__",
+      "line": 81,
+      "place": "method",
+      "ours": "Callable[..., Any]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_BasicWrapper.__init__",
+      "line": 81,
+      "place": "cache",
+      "ours": "Callable[[Any], MutableMapping[Any, Any]]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_BasicWrapper.__init__",
+      "line": 81,
+      "place": "key",
+      "ours": "Callable[..., Any]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_BasicWrapper.__init__",
+      "line": 81,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_LockedWrapper.__init__",
+      "line": 94,
+      "place": "obj",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_LockedWrapper.__init__",
+      "line": 94,
+      "place": "descriptor",
+      "ours": "_MethodDescriptor",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_LockedWrapper.__init__",
+      "line": 94,
+      "place": "method",
+      "ours": "Callable[..., Any]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_LockedWrapper.__init__",
+      "line": 94,
+      "place": "cache",
+      "ours": "Callable[[Any], MutableMapping[Any, Any]]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_LockedWrapper.__init__",
+      "line": 94,
+      "place": "key",
+      "ours": "Callable[..., Any]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_LockedWrapper.__init__",
+      "line": 94,
+      "place": "lock",
+      "ours": "Callable[[Any], ContextManager[Any]]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_LockedWrapper.__init__",
+      "line": 94,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_ConditionWrapper.__init__",
+      "line": 108,
+      "place": "obj",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_ConditionWrapper.__init__",
+      "line": 108,
+      "place": "descriptor",
+      "ours": "_MethodDescriptor",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_ConditionWrapper.__init__",
+      "line": 108,
+      "place": "method",
+      "ours": "Callable[..., Any]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_ConditionWrapper.__init__",
+      "line": 108,
+      "place": "cache",
+      "ours": "Callable[[Any], MutableMapping[Any, Any]]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_ConditionWrapper.__init__",
+      "line": 108,
+      "place": "key",
+      "ours": "Callable[..., Any]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_ConditionWrapper.__init__",
+      "line": 108,
+      "place": "lock",
+      "ours": "Callable[[Any], ContextManager[Any]]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_ConditionWrapper.__init__",
+      "line": 108,
+      "place": "cond",
+      "ours": "Callable[[Any], ContextManager[Any]]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_ConditionWrapper.__init__",
+      "line": 108,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_InfoWrapper.__init__",
+      "line": 123,
+      "place": "obj",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_InfoWrapper.__init__",
+      "line": 123,
+      "place": "descriptor",
+      "ours": "_MethodDescriptor",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_InfoWrapper.__init__",
+      "line": 123,
+      "place": "method",
+      "ours": "Callable[..., Any]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_InfoWrapper.__init__",
+      "line": 123,
+      "place": "cache",
+      "ours": "Callable[[Any], MutableMapping[Any, Any]]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_InfoWrapper.__init__",
+      "line": 123,
+      "place": "key",
+      "ours": "Callable[..., Any]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_InfoWrapper.__init__",
+      "line": 123,
+      "place": "info",
+      "ours": "Callable[[Any, int, int], Any]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_InfoWrapper.__init__",
+      "line": 123,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_LockedInfoWrapper.__init__",
+      "line": 137,
+      "place": "obj",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_LockedInfoWrapper.__init__",
+      "line": 137,
+      "place": "descriptor",
+      "ours": "_MethodDescriptor",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_LockedInfoWrapper.__init__",
+      "line": 137,
+      "place": "method",
+      "ours": "Callable[..., Any]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_LockedInfoWrapper.__init__",
+      "line": 137,
+      "place": "cache",
+      "ours": "Callable[[Any], MutableMapping[Any, Any]]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_LockedInfoWrapper.__init__",
+      "line": 137,
+      "place": "key",
+      "ours": "Callable[..., Any]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_LockedInfoWrapper.__init__",
+      "line": 137,
+      "place": "lock",
+      "ours": "Callable[[Any], ContextManager[Any]]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_LockedInfoWrapper.__init__",
+      "line": 137,
+      "place": "info",
+      "ours": "Callable[[Any, int, int], Any]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_LockedInfoWrapper.__init__",
+      "line": 137,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_ConditionInfoWrapper.__init__",
+      "line": 152,
+      "place": "obj",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_ConditionInfoWrapper.__init__",
+      "line": 152,
+      "place": "descriptor",
+      "ours": "_MethodDescriptor",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_ConditionInfoWrapper.__init__",
+      "line": 152,
+      "place": "method",
+      "ours": "Callable[..., Any]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_ConditionInfoWrapper.__init__",
+      "line": 152,
+      "place": "cache",
+      "ours": "Callable[[Any], MutableMapping[Any, Any]]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_ConditionInfoWrapper.__init__",
+      "line": 152,
+      "place": "key",
+      "ours": "Callable[..., Any]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_ConditionInfoWrapper.__init__",
+      "line": 152,
+      "place": "lock",
+      "ours": "Callable[[Any], ContextManager[Any]]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_ConditionInfoWrapper.__init__",
+      "line": 152,
+      "place": "cond",
+      "ours": "Callable[[Any], ContextManager[Any]]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_ConditionInfoWrapper.__init__",
+      "line": 152,
+      "place": "info",
+      "ours": "Callable[[Any, int, int], Any]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_ConditionInfoWrapper.__init__",
+      "line": 152,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_wrapper",
+      "line": 167,
+      "place": "method",
+      "ours": "Callable[..., Any]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_wrapper",
+      "line": 167,
+      "place": "cache",
+      "ours": "Callable[[Any], MutableMapping[Any, Any]]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_wrapper",
+      "line": 167,
+      "place": "key",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_wrapper",
+      "line": 167,
+      "place": "lock",
+      "ours": "Callable[[Any], ContextManager[Any]] | None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_wrapper",
+      "line": 167,
+      "place": "cond",
+      "ours": "Callable[[Any], ContextManager[Any]] | None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_wrapper",
+      "line": 167,
+      "place": "info",
+      "ours": "Callable[[Any, int, int], Any] | None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_cachedmethod.py",
+      "qualname": "_wrapper",
+      "line": 167,
+      "place": "return",
+      "ours": "Callable[..., Any]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_decorator.py",
+      "qualname": "_BasicMixin.__init__",
+      "line": 23,
+      "place": "func",
+      "ours": "Callable[..., _R]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_decorator.py",
+      "qualname": "_BasicMixin.__init__",
+      "line": 23,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_decorator.py",
+      "qualname": "_BasicMixin.__call__",
+      "line": 26,
+      "place": "args",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_decorator.py",
+      "qualname": "_BasicMixin.__call__",
+      "line": 26,
+      "place": "kwargs",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_decorator.py",
+      "qualname": "_BasicMixin.__call__",
+      "line": 26,
+      "place": "return",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_decorator.py",
+      "qualname": "_BasicMixin.cache_clear",
+      "line": 41,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_decorator.py",
+      "qualname": "_LockedMixin.__init__",
+      "line": 46,
+      "place": "func",
+      "ours": "Callable[..., _R]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_decorator.py",
+      "qualname": "_LockedMixin.__init__",
+      "line": 46,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_decorator.py",
+      "qualname": "_LockedMixin.__call__",
+      "line": 49,
+      "place": "args",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_decorator.py",
+      "qualname": "_LockedMixin.__call__",
+      "line": 49,
+      "place": "kwargs",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_decorator.py",
+      "qualname": "_LockedMixin.__call__",
+      "line": 49,
+      "place": "return",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_decorator.py",
+      "qualname": "_LockedMixin.cache_clear",
+      "line": 69,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_decorator.py",
+      "qualname": "_ConditionMixin.__init__",
+      "line": 75,
+      "place": "func",
+      "ours": "Callable[..., _R]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_decorator.py",
+      "qualname": "_ConditionMixin.__init__",
+      "line": 75,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_decorator.py",
+      "qualname": "_ConditionMixin.__call__",
+      "line": 82,
+      "place": "args",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_decorator.py",
+      "qualname": "_ConditionMixin.__call__",
+      "line": 82,
+      "place": "kwargs",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_decorator.py",
+      "qualname": "_ConditionMixin.__call__",
+      "line": 82,
+      "place": "return",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_decorator.py",
+      "qualname": "_ConditionMixin.cache_clear",
+      "line": 117,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_decorator.py",
+      "qualname": "_InfoMixin.__init__",
+      "line": 123,
+      "place": "func",
+      "ours": "Callable[..., _R]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_decorator.py",
+      "qualname": "_InfoMixin.__init__",
+      "line": 123,
+      "place": "info",
+      "ours": "Callable[[Any, int, int], Any]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_decorator.py",
+      "qualname": "_InfoMixin.__init__",
+      "line": 123,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_decorator.py",
+      "qualname": "_InfoMixin.__call__",
+      "line": 130,
+      "place": "args",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_decorator.py",
+      "qualname": "_InfoMixin.__call__",
+      "line": 130,
+      "place": "kwargs",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_decorator.py",
+      "qualname": "_InfoMixin.__call__",
+      "line": 130,
+      "place": "return",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_decorator.py",
+      "qualname": "_InfoMixin.cache_clear",
+      "line": 147,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_decorator.py",
+      "qualname": "_InfoMixin.cache_info",
+      "line": 151,
+      "place": "self",
+      "ours": "_InfoMixin",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_decorator.py",
+      "qualname": "_InfoMixin.cache_info",
+      "line": 151,
+      "place": "return",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_decorator.py",
+      "qualname": "_LockedInfoMixin.__init__",
+      "line": 156,
+      "place": "func",
+      "ours": "Callable[..., _R]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_decorator.py",
+      "qualname": "_LockedInfoMixin.__init__",
+      "line": 156,
+      "place": "info",
+      "ours": "Callable[[Any, int, int], Any]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_decorator.py",
+      "qualname": "_LockedInfoMixin.__init__",
+      "line": 156,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_decorator.py",
+      "qualname": "_LockedInfoMixin.__call__",
+      "line": 163,
+      "place": "args",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_decorator.py",
+      "qualname": "_LockedInfoMixin.__call__",
+      "line": 163,
+      "place": "kwargs",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_decorator.py",
+      "qualname": "_LockedInfoMixin.__call__",
+      "line": 163,
+      "place": "return",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_decorator.py",
+      "qualname": "_LockedInfoMixin.cache_clear",
+      "line": 185,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_decorator.py",
+      "qualname": "_LockedInfoMixin.cache_info",
+      "line": 190,
+      "place": "self",
+      "ours": "_LockedInfoMixin",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_decorator.py",
+      "qualname": "_LockedInfoMixin.cache_info",
+      "line": 190,
+      "place": "return",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_decorator.py",
+      "qualname": "_ConditionInfoMixin.__init__",
+      "line": 196,
+      "place": "func",
+      "ours": "Callable[..., _R]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_decorator.py",
+      "qualname": "_ConditionInfoMixin.__init__",
+      "line": 196,
+      "place": "info",
+      "ours": "Callable[[Any, int, int], Any]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_decorator.py",
+      "qualname": "_ConditionInfoMixin.__init__",
+      "line": 196,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_decorator.py",
+      "qualname": "_ConditionInfoMixin.__call__",
+      "line": 207,
+      "place": "args",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_decorator.py",
+      "qualname": "_ConditionInfoMixin.__call__",
+      "line": 207,
+      "place": "kwargs",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_decorator.py",
+      "qualname": "_ConditionInfoMixin.__call__",
+      "line": 207,
+      "place": "return",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_decorator.py",
+      "qualname": "_ConditionInfoMixin.cache_clear",
+      "line": 246,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_decorator.py",
+      "qualname": "_ConditionInfoMixin.cache_info",
+      "line": 251,
+      "place": "self",
+      "ours": "_ConditionInfoMixin",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/_decorator.py",
+      "qualname": "_ConditionInfoMixin.cache_info",
+      "line": 251,
+      "place": "return",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/func.py",
+      "qualname": "_UnboundTTLCache.__init__",
+      "line": 18,
+      "place": "ttl",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/func.py",
+      "qualname": "_UnboundTTLCache.__init__",
+      "line": 18,
+      "place": "timer",
+      "ours": "Callable[[], Any]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/func.py",
+      "qualname": "_UnboundTTLCache.__init__",
+      "line": 18,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/func.py",
+      "qualname": "_UnboundTTLCache.maxsize",
+      "line": 22,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/func.py",
+      "qualname": "_cache",
+      "line": 26,
+      "place": "cache",
+      "ours": "MutableMapping[Any, Any]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/func.py",
+      "qualname": "_cache",
+      "line": 26,
+      "place": "maxsize",
+      "ours": "int | None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/func.py",
+      "qualname": "_cache",
+      "line": 26,
+      "place": "typed",
+      "ours": "bool",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/func.py",
+      "qualname": "_cache",
+      "line": 26,
+      "place": "return",
+      "ours": "Callable[[Callable[..., Any]], Callable[..., Any]]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/cachetools/func.py",
+      "qualname": "fifo_cache",
+      "line": 47,
+      "place": "maxsize",
+      "ours": "int | None | Callable[..., Any]",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/func.py",
+      "qualname": "fifo_cache",
+      "line": 47,
+      "place": "typed",
+      "ours": "bool",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/func.py",
+      "qualname": "fifo_cache",
+      "line": 47,
+      "place": "return",
+      "ours": "Callable[[Callable[..., Any]], Callable[..., Any]] | Callable[..., Any]",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/func.py",
+      "qualname": "lfu_cache",
+      "line": 61,
+      "place": "maxsize",
+      "ours": "int | None | Callable[..., Any]",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/func.py",
+      "qualname": "lfu_cache",
+      "line": 61,
+      "place": "typed",
+      "ours": "bool",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/func.py",
+      "qualname": "lfu_cache",
+      "line": 61,
+      "place": "return",
+      "ours": "Callable[[Callable[..., Any]], Callable[..., Any]] | Callable[..., Any]",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/func.py",
+      "qualname": "lru_cache",
+      "line": 75,
+      "place": "maxsize",
+      "ours": "int | None | Callable[..., Any]",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/func.py",
+      "qualname": "lru_cache",
+      "line": 75,
+      "place": "typed",
+      "ours": "bool",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/func.py",
+      "qualname": "lru_cache",
+      "line": 75,
+      "place": "return",
+      "ours": "Callable[[Callable[..., Any]], Callable[..., Any]] | Callable[..., Any]",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/func.py",
+      "qualname": "rr_cache",
+      "line": 89,
+      "place": "maxsize",
+      "ours": "int | None | Callable[..., Any]",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/func.py",
+      "qualname": "rr_cache",
+      "line": 89,
+      "place": "choice",
+      "ours": "Callable[..., Any]",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/func.py",
+      "qualname": "rr_cache",
+      "line": 89,
+      "place": "typed",
+      "ours": "bool",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/func.py",
+      "qualname": "rr_cache",
+      "line": 89,
+      "place": "return",
+      "ours": "Callable[[Callable[..., Any]], Callable[..., Any]] | Callable[..., Any]",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/func.py",
+      "qualname": "ttl_cache",
+      "line": 103,
+      "place": "maxsize",
+      "ours": "int | None | Callable[..., Any]",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/func.py",
+      "qualname": "ttl_cache",
+      "line": 103,
+      "place": "ttl",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/func.py",
+      "qualname": "ttl_cache",
+      "line": 103,
+      "place": "timer",
+      "ours": "Callable[[], Any]",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/func.py",
+      "qualname": "ttl_cache",
+      "line": 103,
+      "place": "typed",
+      "ours": "bool",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/func.py",
+      "qualname": "ttl_cache",
+      "line": 103,
+      "place": "return",
+      "ours": "Callable[[Callable[..., Any]], Callable[..., Any]] | Callable[..., Any]",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/cachetools/keys.py",
+      "qualname": "hashkey",
+      "line": 26,
+      "place": "args",
+      "ours": "Any",
+      "theirs": "Hashable",
+      "verdict": "gave_up"
+    },
+    {
+      "file": "src/cachetools/keys.py",
+      "qualname": "hashkey",
+      "line": 26,
+      "place": "kwargs",
+      "ours": "Any",
+      "theirs": "Hashable",
+      "verdict": "gave_up"
+    },
+    {
+      "file": "src/cachetools/keys.py",
+      "qualname": "hashkey",
+      "line": 26,
+      "place": "return",
+      "ours": "tuple[Any, ...]",
+      "theirs": "tuple[Hashable, ...]",
+      "verdict": "gave_up"
+    },
+    {
+      "file": "src/cachetools/keys.py",
+      "qualname": "methodkey",
+      "line": 35,
+      "place": "self",
+      "ours": "Any",
+      "theirs": "Unused",
+      "verdict": "gave_up"
+    },
+    {
+      "file": "src/cachetools/keys.py",
+      "qualname": "methodkey",
+      "line": 35,
+      "place": "args",
+      "ours": "Any",
+      "theirs": "Hashable",
+      "verdict": "gave_up"
+    },
+    {
+      "file": "src/cachetools/keys.py",
+      "qualname": "methodkey",
+      "line": 35,
+      "place": "kwargs",
+      "ours": "Any",
+      "theirs": "Hashable",
+      "verdict": "gave_up"
+    },
+    {
+      "file": "src/cachetools/keys.py",
+      "qualname": "methodkey",
+      "line": 35,
+      "place": "return",
+      "ours": "tuple[Any, ...]",
+      "theirs": "tuple[Hashable, ...]",
+      "verdict": "gave_up"
+    },
+    {
+      "file": "src/cachetools/keys.py",
+      "qualname": "typedkey",
+      "line": 44,
+      "place": "args",
+      "ours": "Any",
+      "theirs": "Hashable",
+      "verdict": "gave_up"
+    },
+    {
+      "file": "src/cachetools/keys.py",
+      "qualname": "typedkey",
+      "line": 44,
+      "place": "kwargs",
+      "ours": "Any",
+      "theirs": "Hashable",
+      "verdict": "gave_up"
+    },
+    {
+      "file": "src/cachetools/keys.py",
+      "qualname": "typedkey",
+      "line": 44,
+      "place": "return",
+      "ours": "tuple[Any, ...]",
+      "theirs": "tuple[Hashable, ...]",
+      "verdict": "gave_up"
+    },
+    {
+      "file": "src/cachetools/keys.py",
+      "qualname": "typedmethodkey",
+      "line": 56,
+      "place": "self",
+      "ours": "Any",
+      "theirs": "Unused",
+      "verdict": "gave_up"
+    },
+    {
+      "file": "src/cachetools/keys.py",
+      "qualname": "typedmethodkey",
+      "line": 56,
+      "place": "args",
+      "ours": "Any",
+      "theirs": "Hashable",
+      "verdict": "gave_up"
+    },
+    {
+      "file": "src/cachetools/keys.py",
+      "qualname": "typedmethodkey",
+      "line": 56,
+      "place": "kwargs",
+      "ours": "Any",
+      "theirs": "Hashable",
+      "verdict": "gave_up"
+    },
+    {
+      "file": "src/cachetools/keys.py",
+      "qualname": "typedmethodkey",
+      "line": 56,
+      "place": "return",
+      "ours": "tuple[Any, ...]",
+      "theirs": "tuple[Hashable, ...]",
+      "verdict": "gave_up"
+    }
+  ]
+}

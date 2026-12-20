@@ -1,0 +1,2225 @@
+{
+  "schema_version": 1,
+  "base": "a71cda7bfe5c7768644135cb5c01bc39dd0d6084",
+  "head": "3ee4e8a3109d472d053f2404ca88eafa4cd41d1c",
+  "stubs": {
+    "package": "sortedcontainers-stubs",
+    "version": "2.4.3"
+  },
+  "totals": {
+    "same": 43,
+    "wider": 14,
+    "narrower": 0,
+    "different": 3,
+    "gave_up": 0,
+    "open": 80,
+    "missing": 105
+  },
+  "places": [
+    {
+      "file": "src/sortedcontainers/sorteddict.py",
+      "qualname": "SortedDict.__init__",
+      "line": 107,
+      "place": "args",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sorteddict.py",
+      "qualname": "SortedDict.__init__",
+      "line": 107,
+      "place": "kwargs",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sorteddict.py",
+      "qualname": "SortedDict.__init__",
+      "line": 107,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sorteddict.py",
+      "qualname": "SortedDict.key",
+      "line": 183,
+      "place": "return",
+      "ours": "Optional[Callable[[Any], Any]]",
+      "theirs": "KeyFunc[_KT, Any] | None",
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sorteddict.py",
+      "qualname": "SortedDict.iloc",
+      "line": 192,
+      "place": "return",
+      "ours": "SortedKeysView",
+      "theirs": "SortedKeysView[_KT]",
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sorteddict.py",
+      "qualname": "SortedDict.clear",
+      "line": 211,
+      "place": "return",
+      "ours": "None",
+      "theirs": "None",
+      "verdict": "same"
+    },
+    {
+      "file": "src/sortedcontainers/sorteddict.py",
+      "qualname": "SortedDict.__delitem__",
+      "line": 220,
+      "place": "key",
+      "ours": "Any",
+      "theirs": "_KT",
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sorteddict.py",
+      "qualname": "SortedDict.__delitem__",
+      "line": 220,
+      "place": "return",
+      "ours": "None",
+      "theirs": "None",
+      "verdict": "same"
+    },
+    {
+      "file": "src/sortedcontainers/sorteddict.py",
+      "qualname": "SortedDict.__iter__",
+      "line": 243,
+      "place": "return",
+      "ours": "Iterator[Any]",
+      "theirs": "Iterator[_KT]",
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sorteddict.py",
+      "qualname": "SortedDict.__reversed__",
+      "line": 254,
+      "place": "return",
+      "ours": "Iterator[Any]",
+      "theirs": "Iterator[_KT]",
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sorteddict.py",
+      "qualname": "SortedDict.__setitem__",
+      "line": 265,
+      "place": "key",
+      "ours": "Any",
+      "theirs": "_KT",
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sorteddict.py",
+      "qualname": "SortedDict.__setitem__",
+      "line": 265,
+      "place": "value",
+      "ours": "Any",
+      "theirs": "_VT",
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sorteddict.py",
+      "qualname": "SortedDict.__setitem__",
+      "line": 265,
+      "place": "return",
+      "ours": "None",
+      "theirs": "None",
+      "verdict": "same"
+    },
+    {
+      "file": "src/sortedcontainers/sorteddict.py",
+      "qualname": "SortedDict.__or__",
+      "line": 289,
+      "place": "other",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sorteddict.py",
+      "qualname": "SortedDict.__ror__",
+      "line": 295,
+      "place": "self",
+      "ours": "_SortedDictT",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sorteddict.py",
+      "qualname": "SortedDict.__ror__",
+      "line": 295,
+      "place": "other",
+      "ours": "object",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sorteddict.py",
+      "qualname": "SortedDict.__ror__",
+      "line": 295,
+      "place": "return",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sorteddict.py",
+      "qualname": "SortedDict.__ior__",
+      "line": 301,
+      "place": "self",
+      "ours": "_SortedDictT",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sorteddict.py",
+      "qualname": "SortedDict.__ior__",
+      "line": 301,
+      "place": "other",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sorteddict.py",
+      "qualname": "SortedDict.__ior__",
+      "line": 301,
+      "place": "return",
+      "ours": "_SortedDictT",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sorteddict.py",
+      "qualname": "SortedDict.copy",
+      "line": 305,
+      "place": "self",
+      "ours": "_SortedDictT",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sorteddict.py",
+      "qualname": "SortedDict.copy",
+      "line": 305,
+      "place": "return",
+      "ours": "_SortedDictT",
+      "theirs": "Self",
+      "verdict": "different"
+    },
+    {
+      "file": "src/sortedcontainers/sorteddict.py",
+      "qualname": "SortedDict.fromkeys",
+      "line": 318,
+      "place": "cls",
+      "ours": "type[_SortedDictT]",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sorteddict.py",
+      "qualname": "SortedDict.fromkeys",
+      "line": 318,
+      "place": "iterable",
+      "ours": "Iterable[_K]",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sorteddict.py",
+      "qualname": "SortedDict.fromkeys",
+      "line": 318,
+      "place": "value",
+      "ours": "Optional[_V]",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sorteddict.py",
+      "qualname": "SortedDict.fromkeys",
+      "line": 318,
+      "place": "return",
+      "ours": "_SortedDictT",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sorteddict.py",
+      "qualname": "SortedDict._NotGiven.__repr__",
+      "line": 365,
+      "place": "return",
+      "ours": "str",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sorteddict.py",
+      "qualname": "SortedDict.pop",
+      "line": 370,
+      "place": "key",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sorteddict.py",
+      "qualname": "SortedDict.pop",
+      "line": 370,
+      "place": "default",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sorteddict.py",
+      "qualname": "SortedDict.pop",
+      "line": 370,
+      "place": "return",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sorteddict.py",
+      "qualname": "SortedDict.popitem",
+      "line": 402,
+      "place": "index",
+      "ours": "int",
+      "theirs": "int",
+      "verdict": "same"
+    },
+    {
+      "file": "src/sortedcontainers/sorteddict.py",
+      "qualname": "SortedDict.popitem",
+      "line": 402,
+      "place": "return",
+      "ours": "tuple[Any, Any]",
+      "theirs": "tuple[_KT, _VT]",
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sorteddict.py",
+      "qualname": "SortedDict.peekitem",
+      "line": 437,
+      "place": "index",
+      "ours": "int",
+      "theirs": "int",
+      "verdict": "same"
+    },
+    {
+      "file": "src/sortedcontainers/sorteddict.py",
+      "qualname": "SortedDict.peekitem",
+      "line": 437,
+      "place": "return",
+      "ours": "tuple[Any, Any]",
+      "theirs": "tuple[_KT, _VT]",
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sorteddict.py",
+      "qualname": "SortedDict.setdefault",
+      "line": 467,
+      "place": "key",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sorteddict.py",
+      "qualname": "SortedDict.setdefault",
+      "line": 467,
+      "place": "default",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sorteddict.py",
+      "qualname": "SortedDict.setdefault",
+      "line": 467,
+      "place": "return",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sorteddict.py",
+      "qualname": "SortedDict.update",
+      "line": 497,
+      "place": "args",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sorteddict.py",
+      "qualname": "SortedDict.update",
+      "line": 497,
+      "place": "kwargs",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sorteddict.py",
+      "qualname": "SortedDict.update",
+      "line": 497,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sorteddict.py",
+      "qualname": "SortedDict.__reduce__",
+      "line": 530,
+      "place": "return",
+      "ours": "tuple[type[SortedDict], tuple[Optional[Callable[[Any], Any]], dict[Any, Any]]]",
+      "theirs": "tuple[type[SortedDict[_KT, _VT]], tuple[Callable[[_KT], Any], list[tuple[_KT, _VT]]]]",
+      "verdict": "different"
+    },
+    {
+      "file": "src/sortedcontainers/sorteddict.py",
+      "qualname": "SortedDict.__repr__",
+      "line": 541,
+      "place": "return",
+      "ours": "str",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sorteddict.py",
+      "qualname": "SortedDict._check",
+      "line": 556,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sorteddict.py",
+      "qualname": "_view_delitem",
+      "line": 568,
+      "place": "self",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sorteddict.py",
+      "qualname": "_view_delitem",
+      "line": 568,
+      "place": "index",
+      "ours": "int | slice",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sorteddict.py",
+      "qualname": "_view_delitem",
+      "line": 568,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sorteddict.py",
+      "qualname": "SortedKeysView._from_iterable",
+      "line": 618,
+      "place": "it",
+      "ours": "Iterable[_K]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sorteddict.py",
+      "qualname": "SortedKeysView.__getitem__",
+      "line": 621,
+      "place": "index",
+      "ours": "int | slice",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sorteddict.py",
+      "qualname": "SortedKeysView.__getitem__",
+      "line": 621,
+      "place": "return",
+      "ours": "_K | list[_K]",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sorteddict.py",
+      "qualname": "SortedItemsView._from_iterable",
+      "line": 665,
+      "place": "it",
+      "ours": "Iterable[Any]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sorteddict.py",
+      "qualname": "SortedItemsView.__getitem__",
+      "line": 668,
+      "place": "index",
+      "ours": "int | slice",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sorteddict.py",
+      "qualname": "SortedItemsView.__getitem__",
+      "line": 668,
+      "place": "return",
+      "ours": "tuple[_K, _V] | list[tuple[_K, _V]]",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sorteddict.py",
+      "qualname": "SortedValuesView.__getitem__",
+      "line": 719,
+      "place": "index",
+      "ours": "int | slice",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sorteddict.py",
+      "qualname": "SortedValuesView.__getitem__",
+      "line": 719,
+      "place": "return",
+      "ours": "_V | list[_V]",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList.__init__",
+      "line": 97,
+      "place": "iterable",
+      "ours": "Optional[Iterable[_T]]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList.__init__",
+      "line": 97,
+      "place": "key",
+      "ours": "Optional[Callable[[_T], Any]]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList.__init__",
+      "line": 97,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList.key",
+      "line": 156,
+      "place": "return",
+      "ours": "None",
+      "theirs": "KeyFunc[_T, Any] | None",
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList._reset",
+      "line": 164,
+      "place": "load",
+      "ours": "int",
+      "theirs": "int",
+      "verdict": "same"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList._reset",
+      "line": 164,
+      "place": "return",
+      "ours": "None",
+      "theirs": "None",
+      "verdict": "same"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList.clear",
+      "line": 187,
+      "place": "return",
+      "ours": "None",
+      "theirs": "None",
+      "verdict": "same"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList.add",
+      "line": 201,
+      "place": "value",
+      "ours": "Any",
+      "theirs": "_T",
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList.add",
+      "line": 201,
+      "place": "return",
+      "ours": "None",
+      "theirs": "None",
+      "verdict": "same"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList._expand",
+      "line": 236,
+      "place": "pos",
+      "ours": "int",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList._expand",
+      "line": 236,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList.update",
+      "line": 269,
+      "place": "iterable",
+      "ours": "Iterable[_T]",
+      "theirs": "Iterable[_T]",
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList.update",
+      "line": 269,
+      "place": "return",
+      "ours": "None",
+      "theirs": "None",
+      "verdict": "same"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList.__contains__",
+      "line": 308,
+      "place": "value",
+      "ours": "object",
+      "theirs": "_T",
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList.__contains__",
+      "line": 308,
+      "place": "return",
+      "ours": "bool",
+      "theirs": "bool",
+      "verdict": "same"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList.discard",
+      "line": 338,
+      "place": "value",
+      "ours": "Any",
+      "theirs": "_T",
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList.discard",
+      "line": 338,
+      "place": "return",
+      "ours": "None",
+      "theirs": "None",
+      "verdict": "same"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList.remove",
+      "line": 370,
+      "place": "value",
+      "ours": "Any",
+      "theirs": "_T",
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList.remove",
+      "line": 370,
+      "place": "return",
+      "ours": "None",
+      "theirs": "None",
+      "verdict": "same"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList._delete",
+      "line": 408,
+      "place": "pos",
+      "ours": "int",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList._delete",
+      "line": 408,
+      "place": "idx",
+      "ours": "int",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList._delete",
+      "line": 408,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList._loc",
+      "line": 462,
+      "place": "pos",
+      "ours": "int",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList._loc",
+      "line": 462,
+      "place": "idx",
+      "ours": "int",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList._loc",
+      "line": 462,
+      "place": "return",
+      "ours": "int",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList._pos",
+      "line": 541,
+      "place": "idx",
+      "ours": "int",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList._pos",
+      "line": 541,
+      "place": "return",
+      "ours": "tuple[int, int]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList._build_index",
+      "line": 634,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList.__delitem__",
+      "line": 702,
+      "place": "index",
+      "ours": "int | slice",
+      "theirs": "int | slice",
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList.__delitem__",
+      "line": 702,
+      "place": "return",
+      "ours": "None",
+      "theirs": "None",
+      "verdict": "same"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList.__setitem__",
+      "line": 843,
+      "place": "index",
+      "ours": "int | slice",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList.__setitem__",
+      "line": 843,
+      "place": "value",
+      "ours": "_T",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList.__setitem__",
+      "line": 843,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList.__iter__",
+      "line": 855,
+      "place": "return",
+      "ours": "Iterator[_T]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList.__reversed__",
+      "line": 866,
+      "place": "return",
+      "ours": "Iterator[_T]",
+      "theirs": "Iterator[_T]",
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList.reverse",
+      "line": 877,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList.islice",
+      "line": 894,
+      "place": "start",
+      "ours": "Optional[int]",
+      "theirs": "int | None",
+      "verdict": "same"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList.islice",
+      "line": 894,
+      "place": "stop",
+      "ours": "Optional[int]",
+      "theirs": "int | None",
+      "verdict": "same"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList.islice",
+      "line": 894,
+      "place": "reverse",
+      "ours": "bool",
+      "theirs": "bool",
+      "verdict": "same"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList.islice",
+      "line": 894,
+      "place": "return",
+      "ours": "Iterator[_T]",
+      "theirs": "Iterator[_T]",
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList._islice",
+      "line": 939,
+      "place": "min_pos",
+      "ours": "int",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList._islice",
+      "line": 939,
+      "place": "min_idx",
+      "ours": "int",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList._islice",
+      "line": 939,
+      "place": "max_pos",
+      "ours": "int",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList._islice",
+      "line": 939,
+      "place": "max_idx",
+      "ours": "int",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList._islice",
+      "line": 939,
+      "place": "reverse",
+      "ours": "bool",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList._islice",
+      "line": 939,
+      "place": "return",
+      "ours": "Iterator[_T]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList.irange",
+      "line": 1002,
+      "place": "minimum",
+      "ours": "Optional[_T]",
+      "theirs": "_T | None",
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList.irange",
+      "line": 1002,
+      "place": "maximum",
+      "ours": "Optional[_T]",
+      "theirs": "_T | None",
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList.irange",
+      "line": 1002,
+      "place": "inclusive",
+      "ours": "tuple[bool, bool]",
+      "theirs": "tuple[bool, bool]",
+      "verdict": "same"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList.irange",
+      "line": 1002,
+      "place": "reverse",
+      "ours": "bool",
+      "theirs": "bool",
+      "verdict": "same"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList.irange",
+      "line": 1002,
+      "place": "return",
+      "ours": "Iterator[_T]",
+      "theirs": "Iterator[_T]",
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList.__len__",
+      "line": 1089,
+      "place": "return",
+      "ours": "int",
+      "theirs": "int",
+      "verdict": "same"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList.bisect_left",
+      "line": 1099,
+      "place": "value",
+      "ours": "Any",
+      "theirs": "_T",
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList.bisect_left",
+      "line": 1099,
+      "place": "return",
+      "ours": "int",
+      "theirs": "int",
+      "verdict": "same"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList.bisect_right",
+      "line": 1130,
+      "place": "value",
+      "ours": "Any",
+      "theirs": "_T",
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList.bisect_right",
+      "line": 1130,
+      "place": "return",
+      "ours": "int",
+      "theirs": "int",
+      "verdict": "same"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList.count",
+      "line": 1164,
+      "place": "value",
+      "ours": "Any",
+      "theirs": "_T",
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList.count",
+      "line": 1164,
+      "place": "return",
+      "ours": "int",
+      "theirs": "int",
+      "verdict": "same"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList.copy",
+      "line": 1203,
+      "place": "return",
+      "ours": "SortedList",
+      "theirs": "Self",
+      "verdict": "wider"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList.append",
+      "line": 1215,
+      "place": "value",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList.append",
+      "line": 1215,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList.extend",
+      "line": 1226,
+      "place": "values",
+      "ours": "Iterable[_T]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList.extend",
+      "line": 1226,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList.insert",
+      "line": 1237,
+      "place": "index",
+      "ours": "int",
+      "theirs": "int",
+      "verdict": "same"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList.insert",
+      "line": 1237,
+      "place": "value",
+      "ours": "_T",
+      "theirs": "_T",
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList.insert",
+      "line": 1237,
+      "place": "return",
+      "ours": "None",
+      "theirs": "None",
+      "verdict": "same"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList.pop",
+      "line": 1245,
+      "place": "index",
+      "ours": "int",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList.index",
+      "line": 1304,
+      "place": "value",
+      "ours": "Any",
+      "theirs": "_T",
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList.index",
+      "line": 1304,
+      "place": "start",
+      "ours": "Optional[int]",
+      "theirs": "int | None",
+      "verdict": "same"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList.index",
+      "line": 1304,
+      "place": "stop",
+      "ours": "Optional[int]",
+      "theirs": "int | None",
+      "verdict": "same"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList.index",
+      "line": 1304,
+      "place": "return",
+      "ours": "int",
+      "theirs": "int",
+      "verdict": "same"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList.__add__",
+      "line": 1380,
+      "place": "other",
+      "ours": "Iterable[_T]",
+      "theirs": "Iterable[_T]",
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList.__add__",
+      "line": 1380,
+      "place": "return",
+      "ours": "SortedList",
+      "theirs": "Self",
+      "verdict": "wider"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList.__iadd__",
+      "line": 1404,
+      "place": "other",
+      "ours": "Iterable[_T]",
+      "theirs": "Iterable[_T]",
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList.__iadd__",
+      "line": 1404,
+      "place": "return",
+      "ours": "SortedList",
+      "theirs": "Self",
+      "verdict": "wider"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList.__mul__",
+      "line": 1425,
+      "place": "num",
+      "ours": "int",
+      "theirs": "int",
+      "verdict": "same"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList.__mul__",
+      "line": 1425,
+      "place": "return",
+      "ours": "'SortedList'",
+      "theirs": "Self",
+      "verdict": "wider"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList.__imul__",
+      "line": 1445,
+      "place": "num",
+      "ours": "int",
+      "theirs": "int",
+      "verdict": "same"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList.__imul__",
+      "line": 1445,
+      "place": "return",
+      "ours": "'SortedList'",
+      "theirs": "Self",
+      "verdict": "wider"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList.__reduce__",
+      "line": 1514,
+      "place": "return",
+      "ours": "tuple[type[SortedList], tuple[list[_T]]]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList.__repr__",
+      "line": 1519,
+      "place": "return",
+      "ours": "str",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedList._check",
+      "line": 1529,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "identity",
+      "line": 1603,
+      "place": "value",
+      "ours": "_T",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "identity",
+      "line": 1603,
+      "place": "return",
+      "ours": "_T",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedKeyList.__init__",
+      "line": 1634,
+      "place": "iterable",
+      "ours": "Optional[Iterable[_T]]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedKeyList.__init__",
+      "line": 1634,
+      "place": "key",
+      "ours": "Callable[[Any], Any]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedKeyList.__init__",
+      "line": 1634,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedKeyList.__new__",
+      "line": 1674,
+      "place": "cls",
+      "ours": "type[_SortedKeyListT]",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedKeyList.__new__",
+      "line": 1674,
+      "place": "iterable",
+      "ours": "Optional[Iterable[_T]]",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedKeyList.__new__",
+      "line": 1674,
+      "place": "key",
+      "ours": "Callable[[Any], Any]",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedKeyList.__new__",
+      "line": 1674,
+      "place": "return",
+      "ours": "_SortedKeyListT",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedKeyList.clear",
+      "line": 1686,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedKeyList.add",
+      "line": 1700,
+      "place": "value",
+      "ours": "_T",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedKeyList.add",
+      "line": 1700,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedKeyList._expand",
+      "line": 1743,
+      "place": "pos",
+      "ours": "int",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedKeyList._expand",
+      "line": 1743,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedKeyList.update",
+      "line": 1781,
+      "place": "iterable",
+      "ours": "Iterable[_T]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedKeyList.update",
+      "line": 1781,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedKeyList.__contains__",
+      "line": 1823,
+      "place": "value",
+      "ours": "object",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedKeyList.__contains__",
+      "line": 1823,
+      "place": "return",
+      "ours": "bool",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedKeyList.discard",
+      "line": 1871,
+      "place": "value",
+      "ours": "object",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedKeyList.discard",
+      "line": 1871,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedKeyList.remove",
+      "line": 1919,
+      "place": "value",
+      "ours": "_T",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedKeyList.remove",
+      "line": 1919,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedKeyList._delete",
+      "line": 1971,
+      "place": "pos",
+      "ours": "int",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedKeyList._delete",
+      "line": 1971,
+      "place": "idx",
+      "ours": "int",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedKeyList._delete",
+      "line": 1971,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedKeyList.irange",
+      "line": 2030,
+      "place": "minimum",
+      "ours": "Optional[_T]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedKeyList.irange",
+      "line": 2030,
+      "place": "maximum",
+      "ours": "Optional[_T]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedKeyList.irange",
+      "line": 2030,
+      "place": "inclusive",
+      "ours": "tuple[bool, bool]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedKeyList.irange",
+      "line": 2030,
+      "place": "reverse",
+      "ours": "bool",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedKeyList.irange",
+      "line": 2030,
+      "place": "return",
+      "ours": "Iterator[_T]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedKeyList.irange_key",
+      "line": 2072,
+      "place": "min_key",
+      "ours": "Optional[Any]",
+      "theirs": "_OrderT | None",
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedKeyList.irange_key",
+      "line": 2072,
+      "place": "max_key",
+      "ours": "Optional[Any]",
+      "theirs": "_OrderT | None",
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedKeyList.irange_key",
+      "line": 2072,
+      "place": "inclusive",
+      "ours": "tuple[bool, bool]",
+      "theirs": "tuple[bool, bool]",
+      "verdict": "same"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedKeyList.irange_key",
+      "line": 2072,
+      "place": "reverse",
+      "ours": "bool",
+      "theirs": "bool",
+      "verdict": "same"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedKeyList.irange_key",
+      "line": 2072,
+      "place": "return",
+      "ours": "Iterator[_T]",
+      "theirs": "Iterator[_T]",
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedKeyList.bisect_left",
+      "line": 2162,
+      "place": "value",
+      "ours": "_T",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedKeyList.bisect_left",
+      "line": 2162,
+      "place": "return",
+      "ours": "int",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedKeyList.bisect_right",
+      "line": 2183,
+      "place": "value",
+      "ours": "_T",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedKeyList.bisect_right",
+      "line": 2183,
+      "place": "return",
+      "ours": "int",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedKeyList.bisect_key_left",
+      "line": 2206,
+      "place": "key",
+      "ours": "Any",
+      "theirs": "_OrderT",
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedKeyList.bisect_key_left",
+      "line": 2206,
+      "place": "return",
+      "ours": "int",
+      "theirs": "int",
+      "verdict": "same"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedKeyList.bisect_key_right",
+      "line": 2241,
+      "place": "key",
+      "ours": "Any",
+      "theirs": "_OrderT",
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedKeyList.bisect_key_right",
+      "line": 2241,
+      "place": "return",
+      "ours": "int",
+      "theirs": "int",
+      "verdict": "same"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedKeyList.count",
+      "line": 2277,
+      "place": "value",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedKeyList.count",
+      "line": 2277,
+      "place": "return",
+      "ours": "int",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedKeyList.copy",
+      "line": 2322,
+      "place": "return",
+      "ours": "SortedKeyList",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedKeyList.index",
+      "line": 2334,
+      "place": "value",
+      "ours": "_T",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedKeyList.index",
+      "line": 2334,
+      "place": "start",
+      "ours": "Optional[int]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedKeyList.index",
+      "line": 2334,
+      "place": "stop",
+      "ours": "Optional[int]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedKeyList.index",
+      "line": 2334,
+      "place": "return",
+      "ours": "int",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedKeyList.__add__",
+      "line": 2418,
+      "place": "other",
+      "ours": "Iterable[_T]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedKeyList.__add__",
+      "line": 2418,
+      "place": "return",
+      "ours": "SortedKeyList",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedKeyList.__mul__",
+      "line": 2443,
+      "place": "num",
+      "ours": "int",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedKeyList.__mul__",
+      "line": 2443,
+      "place": "return",
+      "ours": "SortedKeyList",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedKeyList.__reduce__",
+      "line": 2462,
+      "place": "return",
+      "ours": "tuple",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedKeyList.__repr__",
+      "line": 2467,
+      "place": "return",
+      "ours": "str",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedlist.py",
+      "qualname": "SortedKeyList._check",
+      "line": 2478,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedset.py",
+      "qualname": "SortedSet.__init__",
+      "line": 105,
+      "place": "iterable",
+      "ours": "Optional[Iterable[_T]]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedset.py",
+      "qualname": "SortedSet.__init__",
+      "line": 105,
+      "place": "key",
+      "ours": "Optional[Callable[[_T], Any]]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedset.py",
+      "qualname": "SortedSet.__init__",
+      "line": 105,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedset.py",
+      "qualname": "SortedSet._fromset",
+      "line": 168,
+      "place": "cls",
+      "ours": "type[_SortedSetT]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedset.py",
+      "qualname": "SortedSet._fromset",
+      "line": 168,
+      "place": "values",
+      "ours": "set[_T]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedset.py",
+      "qualname": "SortedSet._fromset",
+      "line": 168,
+      "place": "key",
+      "ours": "Optional[Callable[[_T], Any]]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedset.py",
+      "qualname": "SortedSet._fromset",
+      "line": 168,
+      "place": "return",
+      "ours": "_SortedSetT",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedset.py",
+      "qualname": "SortedSet.key",
+      "line": 180,
+      "place": "return",
+      "ours": "Optional[Callable[[Any], Any]]",
+      "theirs": "KeyFunc[_T, Any] | None",
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sortedset.py",
+      "qualname": "SortedSet.__contains__",
+      "line": 188,
+      "place": "value",
+      "ours": "object",
+      "theirs": "_T",
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sortedset.py",
+      "qualname": "SortedSet.__contains__",
+      "line": 188,
+      "place": "return",
+      "ours": "bool",
+      "theirs": "bool",
+      "verdict": "same"
+    },
+    {
+      "file": "src/sortedcontainers/sortedset.py",
+      "qualname": "SortedSet.__getitem__",
+      "line": 205,
+      "place": "index",
+      "ours": "int | slice",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sortedset.py",
+      "qualname": "SortedSet.__getitem__",
+      "line": 205,
+      "place": "return",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sortedset.py",
+      "qualname": "SortedSet.__delitem__",
+      "line": 229,
+      "place": "index",
+      "ours": "int | slice",
+      "theirs": "int | slice",
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sortedset.py",
+      "qualname": "SortedSet.__delitem__",
+      "line": 229,
+      "place": "return",
+      "ours": "None",
+      "theirs": "None",
+      "verdict": "same"
+    },
+    {
+      "file": "src/sortedcontainers/sortedset.py",
+      "qualname": "SortedSet.__make_cmp",
+      "line": 260,
+      "place": "set_op",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedset.py",
+      "qualname": "SortedSet.__make_cmp",
+      "line": 260,
+      "place": "symbol",
+      "ours": "str",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedset.py",
+      "qualname": "SortedSet.__make_cmp",
+      "line": 260,
+      "place": "doc",
+      "ours": "str",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedset.py",
+      "qualname": "SortedSet.__make_cmp",
+      "line": 260,
+      "place": "return",
+      "ours": "Callable[[Any, Any], bool]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedset.py",
+      "qualname": "SortedSet.__len__",
+      "line": 298,
+      "place": "return",
+      "ours": "int",
+      "theirs": "int",
+      "verdict": "same"
+    },
+    {
+      "file": "src/sortedcontainers/sortedset.py",
+      "qualname": "SortedSet.__iter__",
+      "line": 308,
+      "place": "return",
+      "ours": "Iterator[_T]",
+      "theirs": "Iterator[_T]",
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sortedset.py",
+      "qualname": "SortedSet.__reversed__",
+      "line": 319,
+      "place": "return",
+      "ours": "Iterator[_T]",
+      "theirs": "Iterator[_T]",
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sortedset.py",
+      "qualname": "SortedSet.add",
+      "line": 330,
+      "place": "value",
+      "ours": "_T",
+      "theirs": "_T",
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sortedset.py",
+      "qualname": "SortedSet.add",
+      "line": 330,
+      "place": "return",
+      "ours": "None",
+      "theirs": "None",
+      "verdict": "same"
+    },
+    {
+      "file": "src/sortedcontainers/sortedset.py",
+      "qualname": "SortedSet.clear",
+      "line": 352,
+      "place": "return",
+      "ours": "None",
+      "theirs": "None",
+      "verdict": "same"
+    },
+    {
+      "file": "src/sortedcontainers/sortedset.py",
+      "qualname": "SortedSet.copy",
+      "line": 361,
+      "place": "return",
+      "ours": "SortedSet",
+      "theirs": "Self",
+      "verdict": "wider"
+    },
+    {
+      "file": "src/sortedcontainers/sortedset.py",
+      "qualname": "SortedSet.count",
+      "line": 373,
+      "place": "value",
+      "ours": "Any",
+      "theirs": "_T",
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sortedset.py",
+      "qualname": "SortedSet.count",
+      "line": 373,
+      "place": "return",
+      "ours": "int",
+      "theirs": "int",
+      "verdict": "same"
+    },
+    {
+      "file": "src/sortedcontainers/sortedset.py",
+      "qualname": "SortedSet.discard",
+      "line": 388,
+      "place": "value",
+      "ours": "Any",
+      "theirs": "_T",
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sortedset.py",
+      "qualname": "SortedSet.discard",
+      "line": 388,
+      "place": "return",
+      "ours": "None",
+      "theirs": "None",
+      "verdict": "same"
+    },
+    {
+      "file": "src/sortedcontainers/sortedset.py",
+      "qualname": "SortedSet.pop",
+      "line": 411,
+      "place": "index",
+      "ours": "int",
+      "theirs": "int",
+      "verdict": "same"
+    },
+    {
+      "file": "src/sortedcontainers/sortedset.py",
+      "qualname": "SortedSet.pop",
+      "line": 411,
+      "place": "return",
+      "ours": "Any",
+      "theirs": "_T",
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sortedset.py",
+      "qualname": "SortedSet.remove",
+      "line": 439,
+      "place": "value",
+      "ours": "Any",
+      "theirs": "_T",
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sortedset.py",
+      "qualname": "SortedSet.remove",
+      "line": 439,
+      "place": "return",
+      "ours": "None",
+      "theirs": "None",
+      "verdict": "same"
+    },
+    {
+      "file": "src/sortedcontainers/sortedset.py",
+      "qualname": "SortedSet.difference",
+      "line": 462,
+      "place": "iterables",
+      "ours": "Iterable[_T]",
+      "theirs": "Iterable[Any]",
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sortedset.py",
+      "qualname": "SortedSet.difference",
+      "line": 462,
+      "place": "return",
+      "ours": "SortedSet",
+      "theirs": "Self",
+      "verdict": "wider"
+    },
+    {
+      "file": "src/sortedcontainers/sortedset.py",
+      "qualname": "SortedSet.difference_update",
+      "line": 485,
+      "place": "iterables",
+      "ours": "Iterable[_T]",
+      "theirs": "Iterable[Any]",
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sortedset.py",
+      "qualname": "SortedSet.difference_update",
+      "line": 485,
+      "place": "return",
+      "ours": "SortedSet",
+      "theirs": "Self",
+      "verdict": "wider"
+    },
+    {
+      "file": "src/sortedcontainers/sortedset.py",
+      "qualname": "SortedSet.intersection",
+      "line": 516,
+      "place": "iterables",
+      "ours": "Iterable[_T]",
+      "theirs": "Iterable[Any]",
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sortedset.py",
+      "qualname": "SortedSet.intersection",
+      "line": 516,
+      "place": "return",
+      "ours": "SortedSet",
+      "theirs": "Self",
+      "verdict": "wider"
+    },
+    {
+      "file": "src/sortedcontainers/sortedset.py",
+      "qualname": "SortedSet.intersection_update",
+      "line": 540,
+      "place": "iterables",
+      "ours": "Iterable[_T]",
+      "theirs": "Iterable[Any]",
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sortedset.py",
+      "qualname": "SortedSet.intersection_update",
+      "line": 540,
+      "place": "return",
+      "ours": "SortedSet",
+      "theirs": "Self",
+      "verdict": "wider"
+    },
+    {
+      "file": "src/sortedcontainers/sortedset.py",
+      "qualname": "SortedSet.symmetric_difference",
+      "line": 567,
+      "place": "other",
+      "ours": "Iterable[Any]",
+      "theirs": "Iterable[_T]",
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sortedset.py",
+      "qualname": "SortedSet.symmetric_difference",
+      "line": 567,
+      "place": "return",
+      "ours": "SortedSet",
+      "theirs": "Self",
+      "verdict": "wider"
+    },
+    {
+      "file": "src/sortedcontainers/sortedset.py",
+      "qualname": "SortedSet.symmetric_difference_update",
+      "line": 591,
+      "place": "other",
+      "ours": "Iterable[_T]",
+      "theirs": "Iterable[_T]",
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sortedset.py",
+      "qualname": "SortedSet.symmetric_difference_update",
+      "line": 591,
+      "place": "return",
+      "ours": "SortedSet",
+      "theirs": "Self",
+      "verdict": "wider"
+    },
+    {
+      "file": "src/sortedcontainers/sortedset.py",
+      "qualname": "SortedSet.union",
+      "line": 619,
+      "place": "iterables",
+      "ours": "Iterable[Any]",
+      "theirs": "Iterable[_T]",
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sortedset.py",
+      "qualname": "SortedSet.union",
+      "line": 619,
+      "place": "return",
+      "ours": "SortedSet",
+      "theirs": "Self",
+      "verdict": "wider"
+    },
+    {
+      "file": "src/sortedcontainers/sortedset.py",
+      "qualname": "SortedSet.update",
+      "line": 639,
+      "place": "iterables",
+      "ours": "Iterable[_T]",
+      "theirs": "Iterable[_T]",
+      "verdict": "open"
+    },
+    {
+      "file": "src/sortedcontainers/sortedset.py",
+      "qualname": "SortedSet.update",
+      "line": 639,
+      "place": "return",
+      "ours": "SortedSet",
+      "theirs": "Self",
+      "verdict": "wider"
+    },
+    {
+      "file": "src/sortedcontainers/sortedset.py",
+      "qualname": "SortedSet.__reduce__",
+      "line": 672,
+      "place": "return",
+      "ours": "tuple[type[SortedSet], tuple[set[Any], Optional[Callable[[Any], Any]]]]",
+      "theirs": "tuple[type[SortedSet[_T]], AbstractSet[_T], Callable[[_T], Any]]",
+      "verdict": "different"
+    },
+    {
+      "file": "src/sortedcontainers/sortedset.py",
+      "qualname": "SortedSet.__repr__",
+      "line": 682,
+      "place": "return",
+      "ours": "str",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "src/sortedcontainers/sortedset.py",
+      "qualname": "SortedSet._check",
+      "line": 695,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    }
+  ]
+}

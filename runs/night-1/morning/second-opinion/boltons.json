@@ -1,0 +1,1982 @@
+{
+  "schema_version": 1,
+  "base": "cbb0dd40fe1387b72eb24a028f55b52747a6a952",
+  "head": "01cd32e7168166bf991f78f2d1160eb0d0a48f0f",
+  "stubs": {
+    "package": "types-boltons",
+    "version": "26.2.0.20261218"
+  },
+  "totals": {
+    "same": 40,
+    "wider": 7,
+    "narrower": 0,
+    "different": 3,
+    "gave_up": 2,
+    "open": 100,
+    "missing": 66
+  },
+  "places": [
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "RLock.__enter__",
+      "line": 89,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "RLock.__exit__",
+      "line": 92,
+      "place": "exctype",
+      "ours": "Optional[Type[BaseException]]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "RLock.__exit__",
+      "line": 92,
+      "place": "excinst",
+      "ours": "Optional[BaseException]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "RLock.__exit__",
+      "line": 92,
+      "place": "exctb",
+      "ours": "Optional[TracebackType]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "RLock.__exit__",
+      "line": 92,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "LRI.__init__",
+      "line": 132,
+      "place": "max_size",
+      "ours": "int",
+      "theirs": "int",
+      "verdict": "same"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "LRI.__init__",
+      "line": 132,
+      "place": "values",
+      "ours": "Optional[Iterable[Any]]",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "LRI.__init__",
+      "line": 132,
+      "place": "on_miss",
+      "ours": "Optional[Callable[[Any], Any]]",
+      "theirs": "Callable[[_KT], _VT] | None",
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "LRI.__init__",
+      "line": 132,
+      "place": "return",
+      "ours": "None",
+      "theirs": "None",
+      "verdict": "same"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "LRI._init_ll",
+      "line": 159,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "LRI._print_ll",
+      "line": 167,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "LRI._get_flattened_ll",
+      "line": 174,
+      "place": "return",
+      "ours": "List[Tuple[Any, Any]]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "LRI._get_link_and_move_to_front_of_ll",
+      "line": 184,
+      "place": "key",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "LRI._get_link_and_move_to_front_of_ll",
+      "line": 184,
+      "place": "return",
+      "ours": "List[Any]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "LRI._set_key_and_add_to_front_of_ll",
+      "line": 202,
+      "place": "key",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "LRI._set_key_and_add_to_front_of_ll",
+      "line": 202,
+      "place": "value",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "LRI._set_key_and_add_to_front_of_ll",
+      "line": 202,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "LRI._set_key_and_evict_last_in_ll",
+      "line": 211,
+      "place": "key",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "LRI._set_key_and_evict_last_in_ll",
+      "line": 211,
+      "place": "value",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "LRI._set_key_and_evict_last_in_ll",
+      "line": 211,
+      "place": "return",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "LRI._remove_from_ll",
+      "line": 229,
+      "place": "key",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "LRI._remove_from_ll",
+      "line": 229,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "LRI.__setitem__",
+      "line": 236,
+      "place": "key",
+      "ours": "Any",
+      "theirs": "_KT",
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "LRI.__setitem__",
+      "line": 236,
+      "place": "value",
+      "ours": "Any",
+      "theirs": "_VT",
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "LRI.__setitem__",
+      "line": 236,
+      "place": "return",
+      "ours": "None",
+      "theirs": "None",
+      "verdict": "same"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "LRI.__getitem__",
+      "line": 251,
+      "place": "key",
+      "ours": "Any",
+      "theirs": "_KT",
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "LRI.__getitem__",
+      "line": 251,
+      "place": "return",
+      "ours": "Any",
+      "theirs": "_VT",
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "LRI.get",
+      "line": 265,
+      "place": "key",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "LRI.get",
+      "line": 265,
+      "place": "default",
+      "ours": "Optional[_T]",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "LRI.get",
+      "line": 265,
+      "place": "return",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "LRI.__delitem__",
+      "line": 272,
+      "place": "key",
+      "ours": "Any",
+      "theirs": "_KT",
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "LRI.__delitem__",
+      "line": 272,
+      "place": "return",
+      "ours": "None",
+      "theirs": "None",
+      "verdict": "same"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "LRI.copy",
+      "line": 301,
+      "place": "return",
+      "ours": "LRI",
+      "theirs": "Self",
+      "verdict": "wider"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "LRI.setdefault",
+      "line": 307,
+      "place": "key",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "LRI.setdefault",
+      "line": 307,
+      "place": "default",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "LRI.setdefault",
+      "line": 307,
+      "place": "return",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "LRI.update",
+      "line": 316,
+      "place": "E",
+      "ours": "Any",
+      "theirs": "SupportsKeysAndGetItem[_KT, _VT] | Iterable[tuple[_KT, _VT]]",
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "LRI.update",
+      "line": 316,
+      "place": "F",
+      "ours": "Any",
+      "theirs": "_VT",
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "LRI.update",
+      "line": 316,
+      "place": "return",
+      "ours": "None",
+      "theirs": "None",
+      "verdict": "same"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "LRI.__ior__",
+      "line": 331,
+      "place": "other",
+      "ours": "object",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "LRI.__ior__",
+      "line": 331,
+      "place": "return",
+      "ours": "LRI",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "LRI.__eq__",
+      "line": 335,
+      "place": "other",
+      "ours": "object",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "LRI.__eq__",
+      "line": 335,
+      "place": "return",
+      "ours": "bool",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "LRI.__repr__",
+      "line": 339,
+      "place": "return",
+      "ours": "str",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "LRU.__getitem__",
+      "line": 380,
+      "place": "key",
+      "ours": "Hashable",
+      "theirs": "_KT",
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "LRU.__getitem__",
+      "line": 380,
+      "place": "return",
+      "ours": "Any",
+      "theirs": "_VT",
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "_HashedKey.__init__",
+      "line": 404,
+      "place": "key",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "_HashedKey.__init__",
+      "line": 404,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "_HashedKey.__hash__",
+      "line": 408,
+      "place": "return",
+      "ours": "int",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "_HashedKey.__repr__",
+      "line": 411,
+      "place": "return",
+      "ours": "str",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "make_cache_key",
+      "line": 415,
+      "place": "args",
+      "ours": "Iterable[Any]",
+      "theirs": "Iterable[Hashable]",
+      "verdict": "gave_up"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "make_cache_key",
+      "line": 415,
+      "place": "kwargs",
+      "ours": "Dict[str, Any]",
+      "theirs": "SupportsItems[Hashable, Hashable]",
+      "verdict": "gave_up"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "make_cache_key",
+      "line": 415,
+      "place": "typed",
+      "ours": "bool",
+      "theirs": "bool",
+      "verdict": "same"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "make_cache_key",
+      "line": 415,
+      "place": "kwarg_mark",
+      "ours": "object",
+      "theirs": "object",
+      "verdict": "same"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "make_cache_key",
+      "line": 415,
+      "place": "fasttypes",
+      "ours": "frozenset",
+      "theirs": "frozenset[type]",
+      "verdict": "different"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "make_cache_key",
+      "line": 415,
+      "place": "return",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "CachedFunction.__init__",
+      "line": 459,
+      "place": "func",
+      "ours": "Callable[..., Any]",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "CachedFunction.__init__",
+      "line": 459,
+      "place": "cache",
+      "ours": "Any",
+      "theirs": "Mapping[Any, Any] | Callable[..., Incomplete]",
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "CachedFunction.__init__",
+      "line": 459,
+      "place": "scoped",
+      "ours": "bool",
+      "theirs": "bool",
+      "verdict": "same"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "CachedFunction.__init__",
+      "line": 459,
+      "place": "typed",
+      "ours": "bool",
+      "theirs": "bool",
+      "verdict": "same"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "CachedFunction.__init__",
+      "line": 459,
+      "place": "key",
+      "ours": "Optional[Callable[..., Any]]",
+      "theirs": "Callable[..., Incomplete] | None",
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "CachedFunction.__init__",
+      "line": 459,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "CachedFunction.__call__",
+      "line": 478,
+      "place": "args",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "CachedFunction.__call__",
+      "line": 478,
+      "place": "kwargs",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "CachedFunction.__call__",
+      "line": 478,
+      "place": "return",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "CachedFunction.__repr__",
+      "line": 488,
+      "place": "return",
+      "ours": "str",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "CachedMethod.__init__",
+      "line": 500,
+      "place": "func",
+      "ours": "Callable[..., Any]",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "CachedMethod.__init__",
+      "line": 500,
+      "place": "cache",
+      "ours": "Any",
+      "theirs": "Mapping[Any, Any] | Callable[..., Incomplete]",
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "CachedMethod.__init__",
+      "line": 500,
+      "place": "scoped",
+      "ours": "bool",
+      "theirs": "bool",
+      "verdict": "same"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "CachedMethod.__init__",
+      "line": 500,
+      "place": "typed",
+      "ours": "bool",
+      "theirs": "bool",
+      "verdict": "same"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "CachedMethod.__init__",
+      "line": 500,
+      "place": "key",
+      "ours": "Optional[Callable[..., Any]]",
+      "theirs": "Callable[..., Incomplete] | None",
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "CachedMethod.__init__",
+      "line": 500,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "CachedMethod.__init__.<locals>._get_cache",
+      "line": 515,
+      "place": "obj",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "CachedMethod.__init__.<locals>._get_cache",
+      "line": 515,
+      "place": "return",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "CachedMethod.__get__",
+      "line": 523,
+      "place": "obj",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "CachedMethod.__get__",
+      "line": 523,
+      "place": "objtype",
+      "ours": "Optional[Type[Any]]",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "CachedMethod.__get__",
+      "line": 523,
+      "place": "return",
+      "ours": "CachedMethod",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "CachedMethod.__call__",
+      "line": 532,
+      "place": "args",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "CachedMethod.__call__",
+      "line": 532,
+      "place": "kwargs",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "CachedMethod.__call__",
+      "line": 532,
+      "place": "return",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "CachedMethod.__repr__",
+      "line": 546,
+      "place": "return",
+      "ours": "str",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "cached",
+      "line": 555,
+      "place": "cache",
+      "ours": "Any",
+      "theirs": "Mapping[Any, Any] | Callable[..., Incomplete]",
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "cached",
+      "line": 555,
+      "place": "scoped",
+      "ours": "bool",
+      "theirs": "bool",
+      "verdict": "same"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "cached",
+      "line": 555,
+      "place": "typed",
+      "ours": "bool",
+      "theirs": "bool",
+      "verdict": "same"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "cached",
+      "line": 555,
+      "place": "key",
+      "ours": "Optional[Callable[..., Any]]",
+      "theirs": "Callable[..., Incomplete] | None",
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "cached",
+      "line": 555,
+      "place": "return",
+      "ours": "Callable[[Callable[..., _T]], Callable[..., _T]]",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "cachedmethod",
+      "line": 595,
+      "place": "cache",
+      "ours": "Any",
+      "theirs": "Mapping[Any, Any] | Callable[..., Incomplete]",
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "cachedmethod",
+      "line": 595,
+      "place": "scoped",
+      "ours": "bool",
+      "theirs": "bool",
+      "verdict": "same"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "cachedmethod",
+      "line": 595,
+      "place": "typed",
+      "ours": "bool",
+      "theirs": "bool",
+      "verdict": "same"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "cachedmethod",
+      "line": 595,
+      "place": "key",
+      "ours": "Optional[Callable[..., Any]]",
+      "theirs": "Callable[..., Incomplete] | None",
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "cachedmethod",
+      "line": 595,
+      "place": "return",
+      "ours": "Callable[[Callable[..., _T]], Callable[..., _T]]",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "cachedproperty.__init__",
+      "line": 649,
+      "place": "func",
+      "ours": "Callable[[Any], _T]",
+      "theirs": "Callable[[_KT], _VT]",
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "cachedproperty.__init__",
+      "line": 649,
+      "place": "return",
+      "ours": "None",
+      "theirs": "None",
+      "verdict": "same"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "cachedproperty.__get__",
+      "line": 654,
+      "place": "obj",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "cachedproperty.__get__",
+      "line": 654,
+      "place": "objtype",
+      "ours": "Optional[Type[Any]]",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "cachedproperty.__get__",
+      "line": 654,
+      "place": "return",
+      "ours": "Union[Any, cachedproperty]",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "cachedproperty.__repr__",
+      "line": 660,
+      "place": "return",
+      "ours": "str",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "ThresholdCounter.__init__",
+      "line": 709,
+      "place": "threshold",
+      "ours": "float",
+      "theirs": "FloatInt",
+      "verdict": "different"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "ThresholdCounter.__init__",
+      "line": 709,
+      "place": "return",
+      "ours": "None",
+      "theirs": "None",
+      "verdict": "same"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "ThresholdCounter.threshold",
+      "line": 721,
+      "place": "return",
+      "ours": "float",
+      "theirs": "float",
+      "verdict": "same"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "ThresholdCounter.add",
+      "line": 724,
+      "place": "key",
+      "ours": "Hashable",
+      "theirs": "_T",
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "ThresholdCounter.add",
+      "line": 724,
+      "place": "return",
+      "ours": "None",
+      "theirs": "None",
+      "verdict": "same"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "ThresholdCounter.elements",
+      "line": 742,
+      "place": "return",
+      "ours": "Iterator[Hashable]",
+      "theirs": "Iterator[_T]",
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "ThresholdCounter.most_common",
+      "line": 749,
+      "place": "n",
+      "ours": "Optional[int]",
+      "theirs": "int | None",
+      "verdict": "same"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "ThresholdCounter.most_common",
+      "line": 749,
+      "place": "return",
+      "ours": "List[Tuple[Hashable, int]]",
+      "theirs": "list[tuple[_T, int]]",
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "ThresholdCounter.get_common_count",
+      "line": 760,
+      "place": "return",
+      "ours": "int",
+      "theirs": "int",
+      "verdict": "same"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "ThresholdCounter.__len__",
+      "line": 786,
+      "place": "return",
+      "ours": "int",
+      "theirs": "int",
+      "verdict": "same"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "ThresholdCounter.__contains__",
+      "line": 789,
+      "place": "key",
+      "ours": "Hashable",
+      "theirs": "_T",
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "ThresholdCounter.__contains__",
+      "line": 789,
+      "place": "return",
+      "ours": "bool",
+      "theirs": "bool",
+      "verdict": "same"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "ThresholdCounter.iterkeys",
+      "line": 792,
+      "place": "return",
+      "ours": "Iterator[Hashable]",
+      "theirs": "Iterator[_T]",
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "ThresholdCounter.keys",
+      "line": 795,
+      "place": "return",
+      "ours": "List[Hashable]",
+      "theirs": "list[_T]",
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "ThresholdCounter.itervalues",
+      "line": 798,
+      "place": "return",
+      "ours": "Iterator[int]",
+      "theirs": "Generator[int]",
+      "verdict": "wider"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "ThresholdCounter.values",
+      "line": 803,
+      "place": "return",
+      "ours": "List[int]",
+      "theirs": "list[int]",
+      "verdict": "same"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "ThresholdCounter.iteritems",
+      "line": 806,
+      "place": "return",
+      "ours": "Iterator[Tuple[Hashable, int]]",
+      "theirs": "Generator[tuple[_T, int]]",
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "ThresholdCounter.items",
+      "line": 811,
+      "place": "return",
+      "ours": "List[Tuple[Hashable, int]]",
+      "theirs": "list[tuple[_T, int]]",
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "ThresholdCounter.get",
+      "line": 814,
+      "place": "key",
+      "ours": "Hashable",
+      "theirs": "_T",
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "ThresholdCounter.get",
+      "line": 814,
+      "place": "default",
+      "ours": "Optional[int]",
+      "theirs": "int",
+      "verdict": "wider"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "ThresholdCounter.get",
+      "line": 814,
+      "place": "return",
+      "ours": "Optional[int]",
+      "theirs": "int",
+      "verdict": "wider"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "ThresholdCounter.update",
+      "line": 821,
+      "place": "iterable",
+      "ours": "Any",
+      "theirs": "Iterable[_T] | Mapping[_T, int]",
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "ThresholdCounter.update",
+      "line": 821,
+      "place": "kwargs",
+      "ours": "int",
+      "theirs": "Iterable[_T] | Mapping[_T, int]",
+      "verdict": "different"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "ThresholdCounter.update",
+      "line": 821,
+      "place": "return",
+      "ours": "None",
+      "theirs": "None",
+      "verdict": "same"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "MinIDMap.__init__",
+      "line": 850,
+      "place": "return",
+      "ours": "None",
+      "theirs": "None",
+      "verdict": "same"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "MinIDMap.get",
+      "line": 855,
+      "place": "a",
+      "ours": "Hashable",
+      "theirs": "_T",
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "MinIDMap.get",
+      "line": 855,
+      "place": "return",
+      "ours": "int",
+      "theirs": "int",
+      "verdict": "same"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "MinIDMap.drop",
+      "line": 870,
+      "place": "a",
+      "ours": "Hashable",
+      "theirs": "_T",
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "MinIDMap.drop",
+      "line": 870,
+      "place": "return",
+      "ours": "None",
+      "theirs": "None",
+      "verdict": "same"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "MinIDMap._clean",
+      "line": 876,
+      "place": "ref",
+      "ours": "weakref.ReferenceType",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "MinIDMap._clean",
+      "line": 876,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "MinIDMap.__contains__",
+      "line": 881,
+      "place": "a",
+      "ours": "Hashable",
+      "theirs": "_T",
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "MinIDMap.__contains__",
+      "line": 881,
+      "place": "return",
+      "ours": "bool",
+      "theirs": "bool",
+      "verdict": "same"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "MinIDMap.__iter__",
+      "line": 884,
+      "place": "return",
+      "ours": "Iterator[Hashable]",
+      "theirs": "Iterator[_T]",
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "MinIDMap.__len__",
+      "line": 887,
+      "place": "return",
+      "ours": "int",
+      "theirs": "int",
+      "verdict": "same"
+    },
+    {
+      "file": "boltons/cacheutils.py",
+      "qualname": "MinIDMap.iteritems",
+      "line": 890,
+      "place": "return",
+      "ours": "Iterator[Tuple[Hashable, int]]",
+      "theirs": "Iterator[tuple[_T, int]]",
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.__new__",
+      "line": 169,
+      "place": "a",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.__new__",
+      "line": 169,
+      "place": "kw",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.__new__",
+      "line": 169,
+      "place": "return",
+      "ours": "OrderedMultiDict",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.__init__",
+      "line": 174,
+      "place": "args",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.__init__",
+      "line": 174,
+      "place": "kwargs",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.__init__",
+      "line": 174,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.__getstate__",
+      "line": 185,
+      "place": "return",
+      "ours": "List[Tuple[Any, Any]]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.__setstate__",
+      "line": 188,
+      "place": "state",
+      "ours": "List[Tuple[Any, Any]]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.__setstate__",
+      "line": 188,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.__reduce__",
+      "line": 192,
+      "place": "return",
+      "ours": "Tuple[type, Tuple[()], List[Tuple[Any, Any]]]",
+      "theirs": "tuple[type[Self], tuple[()], list[tuple[_KT, _VT]]]",
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict._insert",
+      "line": 209,
+      "place": "k",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict._insert",
+      "line": 209,
+      "place": "v",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict._insert",
+      "line": 209,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.add",
+      "line": 217,
+      "place": "k",
+      "ours": "Any",
+      "theirs": "_KT",
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.add",
+      "line": 217,
+      "place": "v",
+      "ours": "Any",
+      "theirs": "_VT",
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.add",
+      "line": 217,
+      "place": "return",
+      "ours": "None",
+      "theirs": "None",
+      "verdict": "same"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.addlist",
+      "line": 225,
+      "place": "k",
+      "ours": "Any",
+      "theirs": "_KT",
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.addlist",
+      "line": 225,
+      "place": "v",
+      "ours": "Iterable[Any]",
+      "theirs": "Iterable[_VT]",
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.addlist",
+      "line": 225,
+      "place": "return",
+      "ours": "None",
+      "theirs": "None",
+      "verdict": "same"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.get",
+      "line": 248,
+      "place": "k",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.get",
+      "line": 248,
+      "place": "default",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.get",
+      "line": 248,
+      "place": "return",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.getlist",
+      "line": 257,
+      "place": "k",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.getlist",
+      "line": 257,
+      "place": "default",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.getlist",
+      "line": 257,
+      "place": "return",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.clear",
+      "line": 270,
+      "place": "return",
+      "ours": "None",
+      "theirs": "None",
+      "verdict": "same"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.setdefault",
+      "line": 275,
+      "place": "k",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.setdefault",
+      "line": 275,
+      "place": "default",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.setdefault",
+      "line": 275,
+      "place": "return",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.copy",
+      "line": 285,
+      "place": "return",
+      "ours": "OrderedMultiDict",
+      "theirs": "Self",
+      "verdict": "wider"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.fromkeys",
+      "line": 290,
+      "place": "cls",
+      "ours": "Type[_OMDT]",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.fromkeys",
+      "line": 290,
+      "place": "keys",
+      "ours": "Iterable[Any]",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.fromkeys",
+      "line": 290,
+      "place": "default",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.fromkeys",
+      "line": 290,
+      "place": "return",
+      "ours": "_OMDT",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.update",
+      "line": 296,
+      "place": "E",
+      "ours": "Any",
+      "theirs": "SupportsKeysAndGetItem[_KT, _VT] | Iterable[tuple[_KT, _VT]]",
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.update",
+      "line": 296,
+      "place": "F",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.update",
+      "line": 296,
+      "place": "return",
+      "ours": "None",
+      "theirs": "None",
+      "verdict": "same"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.update_extend",
+      "line": 327,
+      "place": "E",
+      "ours": "Any",
+      "theirs": "SupportsKeysAndGetItem[_KT, _VT] | Iterable[tuple[_KT, _VT]]",
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.update_extend",
+      "line": 327,
+      "place": "F",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.update_extend",
+      "line": 327,
+      "place": "return",
+      "ours": "None",
+      "theirs": "None",
+      "verdict": "same"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.__setitem__",
+      "line": 346,
+      "place": "k",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.__setitem__",
+      "line": 346,
+      "place": "v",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.__setitem__",
+      "line": 346,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.__getitem__",
+      "line": 352,
+      "place": "k",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.__getitem__",
+      "line": 352,
+      "place": "return",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.__delitem__",
+      "line": 355,
+      "place": "k",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.__delitem__",
+      "line": 355,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.__eq__",
+      "line": 359,
+      "place": "other",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.__eq__",
+      "line": 359,
+      "place": "return",
+      "ours": "bool",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.__ne__",
+      "line": 388,
+      "place": "other",
+      "ours": "object",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.__ne__",
+      "line": 388,
+      "place": "return",
+      "ours": "bool",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.__ior__",
+      "line": 391,
+      "place": "self",
+      "ours": "_OMDT",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.__ior__",
+      "line": 391,
+      "place": "return",
+      "ours": "_OMDT",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.pop",
+      "line": 395,
+      "place": "k",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.pop",
+      "line": 395,
+      "place": "default",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.pop",
+      "line": 395,
+      "place": "return",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.popall",
+      "line": 407,
+      "place": "k",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.popall",
+      "line": 407,
+      "place": "default",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.popall",
+      "line": 407,
+      "place": "return",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.poplast",
+      "line": 419,
+      "place": "k",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.poplast",
+      "line": 419,
+      "place": "default",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.poplast",
+      "line": 419,
+      "place": "return",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict._remove",
+      "line": 445,
+      "place": "k",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict._remove",
+      "line": 445,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict._remove_all",
+      "line": 452,
+      "place": "k",
+      "ours": "Any",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict._remove_all",
+      "line": 452,
+      "place": "return",
+      "ours": "None",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.iteritems",
+      "line": 459,
+      "place": "multi",
+      "ours": "bool",
+      "theirs": "bool",
+      "verdict": "same"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.iteritems",
+      "line": 459,
+      "place": "return",
+      "ours": "Iterator[Tuple[Any, Any]]",
+      "theirs": "Generator[tuple[_KT, _VT]]",
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.iterkeys",
+      "line": 474,
+      "place": "multi",
+      "ours": "bool",
+      "theirs": "bool",
+      "verdict": "same"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.iterkeys",
+      "line": 474,
+      "place": "return",
+      "ours": "Iterator[Any]",
+      "theirs": "Generator[_KT]",
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.itervalues",
+      "line": 496,
+      "place": "multi",
+      "ours": "bool",
+      "theirs": "bool",
+      "verdict": "same"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.itervalues",
+      "line": 496,
+      "place": "return",
+      "ours": "Iterator[Any]",
+      "theirs": "Generator[_VT]",
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.todict",
+      "line": 505,
+      "place": "multi",
+      "ours": "bool",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.todict",
+      "line": 505,
+      "place": "return",
+      "ours": "dict[Any, Any]",
+      "theirs": null,
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.sorted",
+      "line": 518,
+      "place": "key",
+      "ours": "Optional[Callable[[Tuple[Any, Any]], Any]]",
+      "theirs": "Callable[[tuple[_KT, _VT]], SupportsRichComparison] | None",
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.sorted",
+      "line": 518,
+      "place": "reverse",
+      "ours": "bool",
+      "theirs": "bool",
+      "verdict": "same"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.sorted",
+      "line": 518,
+      "place": "return",
+      "ours": "OrderedMultiDict",
+      "theirs": "Self",
+      "verdict": "wider"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.sortedvalues",
+      "line": 543,
+      "place": "key",
+      "ours": "Optional[Callable[[Any], Any]]",
+      "theirs": "Callable[[_VT], SupportsRichComparison] | None",
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.sortedvalues",
+      "line": 543,
+      "place": "reverse",
+      "ours": "bool",
+      "theirs": "bool",
+      "verdict": "same"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.sortedvalues",
+      "line": 543,
+      "place": "return",
+      "ours": "OrderedMultiDict",
+      "theirs": "Self",
+      "verdict": "wider"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.inverted",
+      "line": 585,
+      "place": "return",
+      "ours": "OrderedMultiDict",
+      "theirs": "OrderedMultiDict[_VT, _KT]",
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.counts",
+      "line": 602,
+      "place": "return",
+      "ours": "OrderedMultiDict",
+      "theirs": "OrderedMultiDict[_KT, int]",
+      "verdict": "open"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.__iter__",
+      "line": 630,
+      "place": "return",
+      "ours": "Iterator[Any]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.__reversed__",
+      "line": 633,
+      "place": "return",
+      "ours": "Iterator[Any]",
+      "theirs": null,
+      "verdict": "missing"
+    },
+    {
+      "file": "boltons/dictutils.py",
+      "qualname": "OrderedMultiDict.__repr__",
+      "line": 647,
+      "place": "return",
+      "ours": "str",
+      "theirs": null,
+      "verdict": "missing"
+    }
+  ]
+}
