@@ -133,7 +133,7 @@ export async function workflowRun(c: Crew, active: Active, model?: ModelProvider
       },
     },
     onEvent: (e) => {
-      if (e.kind === "workflow.checkpointed" && !crew.blocked())
+      if (e.kind === "workflow.checkpointed" && !failure && !crew.blocked())
         atomicWrite(file, JSON.stringify(e.checkpoint), () => {
           if (existsSync(file)) c.inject("checkpoint:during");
         });

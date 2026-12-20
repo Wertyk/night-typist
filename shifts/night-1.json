@@ -52,6 +52,16 @@
       "pythonPath": ["src"],
       "minPython": "3.9",
       "maxFunctions": 3
+    },
+    {
+      "name": "boltons",
+      "fork": "Wertyk/boltons",
+      "base": "master",
+      "project": "Wertyk_boltons",
+      "files": ["boltons/*.py"],
+      "tests": ["tests"],
+      "minPython": "3.7",
+      "maxFunctions": 3
     }
   ]
 }

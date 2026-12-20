@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   annotateBatch,
   awaitGate,
+  buildReport,
   claimBatch,
   judgeBatch,
   mergeBatch,
@@ -95,6 +96,124 @@ describe("recovering a publication", () => {
     }
     expect(d.forge.branches.size).toBe(0);
     expect(d.forge.prs.size).toBe(0);
+  });
+});
+
+describe("a blind quality gate", () => {
+  const blind = { status: "blind", issues: [] } as const;
+  it.each(["closed", "open"])(
+    "reconciles a lost %s response and waits only once more",
+    async (lost) => {
+      const { d, pr } = await published();
+      const change = d.forge.setPullRequestState.bind(d.forge);
+      const patch = vi
+        .spyOn(d.forge, "setPullRequestState")
+        .mockImplementation(async (pull, state) => {
+          const result = await change(pull, state);
+          if (state === lost) throw new Error("lost response");
+          return result;
+        });
+      const poll = vi.spyOn(d.qualityGate, "gate").mockImplementationOnce(async () => {
+        expect(d.journal.events.at(-1)).toMatchObject({
+          step: "await_gate",
+          outcome: "waiting",
+          batch: batchId,
+          attempt: 1,
+        });
+        return blind;
+      });
+      await expect(awaitGate(d, ref, 500)).rejects.toThrow("lost response");
+      expect(await awaitGate(d, ref, 500)).toMatchObject({ value: { gate: { status: "passed" } } });
+      await awaitGate(d, ref, 500);
+      expect(poll.mock.calls).toEqual([
+        [pr, pr.headSha, 500],
+        [pr, pr.headSha, 500],
+      ]);
+      expect(patch.mock.calls.map(([, state]) => state)).toEqual(["closed", "open"]);
+      expect(d.journal.events.filter((e) => e.outcome === "waiting")).toHaveLength(1);
+    },
+  );
+  it("puts only the blind attempt back, retaining its open PR and accounting for real tokens", async () => {
+    const { d, pr } = await published();
+    d.qualityGate.check = { status: "failed", issues: [] };
+    await awaitGate(d, ref, 500);
+    await judgeBatch(d, ref);
+    const retry = { batchId, attempt: 2 };
+    await claimBatch(d, retry);
+    await annotateBatch(d, retry, "fix");
+    await witnessBatch(d, retry);
+    await publishBatch(d, retry);
+    d.qualityGate.check = blind;
+    const poll = vi.spyOn(d.qualityGate, "gate");
+    expect(await awaitGate(d, retry, 500)).toMatchObject({
+      value: {
+        batch: {
+          state: "planned",
+          attempts: [{ number: 1 }],
+          pullRequest: { number: pr.number, state: "open" },
+        },
+        gate: null,
+      },
+    });
+    expect(poll).toHaveBeenCalledTimes(2);
+    expect((await buildReport(d)).numbers).toMatchObject({
+      attempts: 1,
+      tokensUsed: 30,
+      parked: 0,
+    });
+    expect(await judgeBatch(d, retry)).toMatchObject({ ok: false });
+    expect(d.forge.prs.get(branch)).toMatchObject({ state: "open", headSha: SHA(2) });
+  });
+  it("does not undo a human closure during the wait", async () => {
+    const { d, pr } = await published();
+    const patch = vi.spyOn(d.forge, "setPullRequestState");
+    vi.spyOn(d.qualityGate, "gate").mockImplementationOnce(async () => {
+      d.forge.prs.set(branch, { ...pr, state: "closed" });
+      return blind;
+    });
+    expect(await awaitGate(d, ref, 500)).toMatchObject({ value: { batch: { state: "parked" } } });
+    expect(patch).not.toHaveBeenCalled();
+  });
+  it("does not touch a changed head before redelivery", async () => {
+    const { d, pr } = await published();
+    const patch = vi.spyOn(d.forge, "setPullRequestState");
+    vi.spyOn(d.qualityGate, "gate").mockImplementationOnce(async () => {
+      d.forge.prs.set(branch, { ...pr, headSha: SHA(2) });
+      return blind;
+    });
+    expect(await awaitGate(d, ref, 500)).toMatchObject({ error: { code: "wrong_commit" } });
+    expect(patch).not.toHaveBeenCalled();
+  });
+  it("does not trust a different commit returned by the reopen", async () => {
+    const { d } = await published();
+    const poll = vi.spyOn(d.qualityGate, "gate").mockResolvedValueOnce(blind);
+    const change = d.forge.setPullRequestState.bind(d.forge);
+    vi.spyOn(d.forge, "setPullRequestState").mockImplementation(async (pr, state) => {
+      const updated = await change(pr, state);
+      return state === "open" ? { ...updated, headSha: SHA(9) } : updated;
+    });
+    expect(await awaitGate(d, ref, 500)).toMatchObject({ error: { code: "wrong_commit" } });
+    expect(poll).toHaveBeenCalledOnce();
+  });
+  it("respects a closure during the second wait instead of deferring a closed PR", async () => {
+    const { d, pr } = await published();
+    vi.spyOn(d.qualityGate, "gate")
+      .mockResolvedValueOnce(blind)
+      .mockImplementationOnce(async () => {
+        d.forge.prs.set(branch, { ...pr, state: "closed" });
+        return blind;
+      });
+    expect(await awaitGate(d, ref, 500)).toMatchObject({ value: { batch: { state: "parked" } } });
+  });
+  it("does not redeliver a timeout", async () => {
+    const { d } = await published();
+    d.qualityGate.check = { status: "timeout", issues: [] };
+    const patch = vi.spyOn(d.forge, "setPullRequestState");
+    await awaitGate(d, ref, 500);
+    expect(await judgeBatch(d, ref)).toMatchObject({
+      value: { decision: { kind: "human", reason: "Quality gate timed out" } },
+    });
+    expect(patch).not.toHaveBeenCalled();
   });
 });
 

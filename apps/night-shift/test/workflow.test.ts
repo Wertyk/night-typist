@@ -226,7 +226,7 @@ it("accepts individual test files in the survey and does not let the dispatcher 
   expect((await batch()).state).toBe("merged");
   expect(merge).toHaveBeenCalledOnce();
 }, 15000);
-it("loads the five libraries in order with root defaults and three functions per batch", () => {
+it("loads the six libraries in order with root defaults and three functions per batch", () => {
   const targets = readShift(resolve("shifts/night-1.json")).targets;
   expect(targets.map((t) => t.name)).toEqual([
     "sqlparse",
@@ -234,7 +234,10 @@ it("loads the five libraries in order with root defaults and three functions per
     "cachetools",
     "jmespath.py",
     "python-sortedcontainers",
+    "boltons",
   ]);
+  expect(targets.at(-1)).toEqual(readShift(resolve("shifts/boltons.json")).targets[0]);
+  expect(targets.at(-1)).toMatchObject({ minPython: "3.7" });
   for (const t of targets)
     expect(t).toMatchObject({
       fork: `Wertyk/${t.name}`,
@@ -363,8 +366,15 @@ it("creates the live services without enabling local crash hooks or reusing a re
     store,
   );
   expect(services.surveyor).toBe(services.witness);
-  expect(agents.provider(false).id).toBe("ollama:deepseek-v4.1-flash:cloud");
+  expect(agents.provider(false).id).toBe("ollama:deepseek-v4.1-flash:1214-cloud");
   expect(agents.provider(true).id).toBe("recorded");
+});
+it("uses the same night model for the Typist and the workflow agents", () => {
+  const config = readFileSync("config/typist.toml", "utf8");
+  const flash = config.split("[model_profiles.flash]")[1]?.split(/^\[/m)[0];
+  const provider = flash?.match(/^provider_profile\s*=\s*"([^"]+)"/m)?.[1];
+  const model = flash?.match(/^base_model\s*=\s*"([^"]+)"/m)?.[1];
+  expect(agents.nightModel).toBe(`${provider}:${model}`);
 });
 it.each(["publish", "await_gate"] as const)(
   "does not request a gate after a terminal PR during %s",
@@ -395,6 +405,31 @@ it.each(["publish", "await_gate"] as const)(
   },
   15000,
 );
+it("spends the redelivery once per target, even when a different batch goes blind", async () => {
+  const { c } = await setup();
+  const blind = { status: "blind", issues: [] } as const;
+  const gate = vi
+    .spyOn(c.qualityGate, "gate")
+    .mockResolvedValueOnce(blind)
+    .mockResolvedValueOnce({ status: "passed", issues: [] })
+    .mockResolvedValue(blind);
+  const patch = vi.spyOn(c.forge, "setPullRequestState");
+  const progress = { tokens: 0, tokenBudget: 100, completed: 0, common: c.store };
+  const data = await runTarget(c, progress);
+  expect(data.endReason).toBe("misconfigured");
+  expect(progress.completed).toBe(1);
+  expect(data.numbers).toMatchObject({ attempts: 1, tokensUsed: 20, merged: 1, parked: 0 });
+  expect(patch.mock.calls.map(([pr, state]) => [pr.number, state])).toEqual([
+    [1, "closed"],
+    [1, "open"],
+  ]);
+  expect(gate).toHaveBeenCalledTimes(3);
+  expect((await c.store.list())[1]).toMatchObject({
+    state: "planned",
+    attempts: [],
+    pullRequest: { number: 2, state: "open" },
+  });
+}, 15000);
 it("recovers an unavailable receipt without spending another attempt or repeating the first run", async () => {
   const { c, active, batch } = await setup();
   const op = actions(c, active);

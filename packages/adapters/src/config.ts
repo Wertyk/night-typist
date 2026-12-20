@@ -13,7 +13,7 @@ const paths = z
 const target = z.object({
   name: z.string().regex(/^[a-zA-Z0-9][\w.-]*$/),
   fork: z.string().regex(/^[\w.-]+\/[\w.-]+$/),
-  base: z.string().regex(/^[\w][\w./-]*$/),
+  base: z.string().regex(/^\w[\w./-]*$/),
   project: z.string().min(1),
   files: paths,
   tests: paths,
@@ -42,11 +42,10 @@ export function readShift(path: string): ShiftConfig {
     throw new Misconfiguration(`Invalid shift configuration: ${reason}.`);
   }
   const raw = z
-    .object({
+    .looseObject({
       targets: z.array(z.unknown()).nonempty(),
       tokenBudget: z.number().int().positive().default(Number.MAX_SAFE_INTEGER),
     })
-    .passthrough()
     .safeParse(input);
   if (!raw.success)
     throw new Misconfiguration("Expected a non-empty targets list and a positive token budget.");

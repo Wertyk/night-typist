@@ -51,6 +51,11 @@ export async function requestJson(
     throw error;
   }
 }
+const gitOutages = [
+  /failed to connect|couldn't connect|could not resolve|connection|timed? out|timeout|network/i,
+  /remote end hung up|early eof|unexpected disconnect|unable to access/i,
+  /(?:error:|http) (?:5\d\d|429)|curl \d+/i,
+];
 export function gitFailure(op: string, code: number, stderr: string) {
   const message = `git ${op} failed (${code})`;
   if (
@@ -59,12 +64,7 @@ export function gitFailure(op: string, code: number, stderr: string) {
     )
   )
     return new Misconfiguration(`${message}. Check repository, branch and access rights.`);
-  if (
-    ["clone", "fetch", "push"].includes(op) &&
-    /failed to connect|couldn't connect|could not resolve|connection|timed? out|timeout|network|remote end hung up|early eof|error: (?:5\d\d|429)|http (?:5\d\d|429)|curl \d+|unable to access|unexpected disconnect/i.test(
-      stderr,
-    )
-  )
+  if (["clone", "fetch", "push"].includes(op) && gitOutages.some((pattern) => pattern.test(stderr)))
     return new Outage(message);
   return new Unexpected(message);
 }

@@ -2,9 +2,16 @@ import { randomUUID } from "node:crypto";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { Misconfiguration } from "@night-typist/adapters";
-import { buildReport, parkBatch, planShift, type StoredBatch } from "@night-typist/application";
+import {
+  batchTokens,
+  buildReport,
+  parkBatch,
+  planShift,
+  resumeGate,
+  type StoredBatch,
+} from "@night-typist/application";
 import { shiftBudget } from "@night-typist/domain";
-import { type Active, load, record, unwrap } from "./actions.ts";
+import { type Active, BlindGate, load, record, unwrap } from "./actions.ts";
 import { type Crew, event, type Store, shiftEvent } from "./crew.ts";
 import { ShiftEnded } from "./outages.ts";
 import { workflowRun } from "./workflow.ts";
@@ -13,13 +20,9 @@ export type Progress = { tokens: number; tokenBudget: number; completed: number;
 function terminal(batch: StoredBatch) {
   return batch.state === "merged" || batch.state === "parked" || batch.state === "already_done";
 }
-async function finish(c: Crew, reason: string) {
+async function finish(c: Crew, reason: string, blind = false) {
   await c.journal.append(shiftEvent("end_shift", reason));
-  const data = await buildReport(c);
-  const errors = (await c.journal.list())
-    .filter((e) => e.type === "error")
-    .map((e) => ({ text: e.outcome, evidence: e.evidence }));
-  return { ...data, wentWrong: [...data.wentWrong, ...errors] };
+  return { ...(await buildReport(c)), blind };
 }
 function errorMessage(error: unknown) {
   const message = error instanceof Error ? error.message : "Unexpected failure";
@@ -55,7 +58,7 @@ function startNext(c: Crew, batches: StoredBatch[], progress: Progress) {
   const next = batches.find((b) => !terminal(b));
   if (!next) return "complete";
   if (progress.completed >= c.limit) return "max_batches";
-  const tokensUsed = batches.flatMap((b) => b.attempts).reduce((sum, a) => sum + a.tokensUsed, 0);
+  const tokensUsed = batches.reduce((sum, b) => sum + batchTokens(b), 0);
   const budget = shiftBudget({
     now: Date.now(),
     endOfShift: c.end,
@@ -78,7 +81,9 @@ async function run(c: Crew, progress: Progress) {
   let errors = progress.common.get<number>("errors") ?? 0;
   while (!c.signal.aborted) {
     if (Date.now() >= c.end) return "shift_end";
-    const active = c.store.get<Active>("active") ?? startNext(c, await c.store.list(), progress);
+    const saved = c.store.get<Active>("active");
+    if (saved) await resumeGate(c.store, saved);
+    const active = saved ?? startNext(c, await c.store.list(), progress);
     if (typeof active === "string") return active;
     const outcome = await execute(c, active);
     if (outcome === "interrupted") return outcome;
@@ -105,7 +110,7 @@ export async function runTarget(c: Crew, progress: Progress) {
     const message = errorMessage(error);
     console.error(message);
     await c.journal.append({ ...shiftEvent("misconfigured", message), type: "error" });
-    return finish(c, "misconfigured");
+    return finish(c, "misconfigured", error instanceof BlindGate);
   } finally {
     if (c.store.get("active")) await c.workbench.suspend();
     else await c.workbench.cleanupAll();

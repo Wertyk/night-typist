@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
-import { atomicWrite, publicJson, WitnessError } from "@night-typist/adapters";
+import { atomicWrite, Misconfiguration, publicJson, WitnessError } from "@night-typist/adapters";
 import {
   annotateBatch,
   assessAnnotation,
@@ -21,6 +21,8 @@ import { answers, type Offer, type Review } from "./agents.ts";
 import { type Crew, event } from "./crew.ts";
 import { ShiftEnded } from "./outages.ts";
 import { type Retry, typistBrief } from "./typist-brief.ts";
+
+export class BlindGate extends Misconfiguration {}
 
 export type Active = {
   id: string;
@@ -147,7 +149,7 @@ async function reviewFacts(c: Crew, a: Active) {
   save(c, a);
   return "review";
 }
-async function feedback(c: Crew, a: Active) {
+function feedback(c: Crew, a: Active) {
   if (a.reason) return "park";
   if (!a.review?.answer) throw new Error("No review answer");
   if (a.attempt > a.review.attempt) return "claim";
@@ -197,8 +199,14 @@ export function actions(c: Crew, a: Active) {
     },
     publish: async () =>
       unwrap(await publishBatch(c, a)).batch.state === "published" ? "await_gate" : "record",
-    await_gate: async () =>
-      unwrap(await awaitGate(c, a, c.config.gateTimeoutMs)).gate ? "judge_gate" : "record",
+    await_gate: async () => {
+      const { batch, gate } = unwrap(await awaitGate(c, a, c.config.gateTimeoutMs));
+      if (batch.pendingGate)
+        throw new BlindGate(
+          `SonarQube does not see pull requests of ${c.config.fork}. Give its GitHub App access to the repository.`,
+        );
+      return gate ? "judge_gate" : "record";
+    },
     judge_gate: async () => route(c, a, unwrap(await judgeBatch(c, a)).decision),
     merge: async () => {
       const result = unwrap(await mergeBatch(c, a));
@@ -209,7 +217,7 @@ export function actions(c: Crew, a: Active) {
       await answers(c, a).review({ feedback: a.review?.reasons.join("\n") ?? "" }, true);
       return "feedback";
     },
-    feedback: () => feedback(c, a),
+    feedback: () => Promise.resolve(feedback(c, a)),
     park: async () => {
       unwrap(await parkBatch(c, a, a.reason ?? "Human decision required"));
       return "record";

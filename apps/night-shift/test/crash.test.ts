@@ -96,6 +96,8 @@ function fixture(two = false) {
     return { pushes, opens, merges, runs, records };
   }
   return {
+    root,
+    config,
     state,
     output,
     read,
@@ -171,6 +173,14 @@ describe("actual SIGKILL and cold start", () => {
     onTestFinished(f.cleanup);
     expect(await f.run("other/merge:during")).toBe("SIGKILL");
     expect(await f.run("other/merge:during")).toBeNull();
+    const resumed = f
+      .read(join(f.output, "events.jsonl"))
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line))
+      .filter((e) => e.step === "resume")
+      .map((e) => e.evidence.target);
+    expect(resumed).toEqual(["other", "boltons"]);
     for (const path of [f.state, join(f.state, "../other")])
       expect(JSON.parse(f.read(join(path, "effects.json")))).toMatchObject({
         opens: control.opens,
@@ -179,6 +189,75 @@ describe("actual SIGKILL and cold start", () => {
         runs: control.runs,
       });
     expect(f.read(join(f.output, "report.md"))).toContain("Merged: 4");
+  }, 60000);
+  it("finishes a published batch before revisiting a deferred gate, then follows configured order", async () => {
+    const f = fixture(true);
+    onTestFinished(f.cleanup);
+    const settings = JSON.parse(f.read(f.config));
+    const answer = { name: "double", edits: ["int"], verdicts: ["certified"] };
+    const fast = join(f.root, "one.json");
+    const slow = join(f.root, "deferred.json");
+    writeFileSync(fast, JSON.stringify([answer]));
+    writeFileSync(slow, JSON.stringify([{ ...answer, blind: 2 }]));
+    settings.targets[0].recordings = slow;
+    settings.targets[1].recordings = fast;
+    settings.targets.push({ ...settings.targets[1], name: "last" });
+    writeFileSync(f.config, JSON.stringify(settings));
+    expect(await f.run("other/publish:after")).toBe("SIGKILL");
+    expect(await f.run("")).toBeNull();
+    const recorded = f
+      .read(join(f.output, "events.jsonl"))
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line))
+      .filter((e) => e.step === "record")
+      .map((e) => e.evidence.target);
+    expect(recorded).toEqual(["other", "boltons", "last"]);
+    const report = f.read(join(f.output, "report.md"));
+    expect(report).toContain("Merged: 3");
+    expect(report).toContain("Tokens used: 30");
+    expect(report.indexOf("## boltons")).toBeLessThan(report.indexOf("## other"));
+  }, 60000);
+  it("counts prior libraries toward the budget and report when resuming the second one first", async () => {
+    const f = fixture(true);
+    onTestFinished(f.cleanup);
+    const settings = JSON.parse(f.read(f.config));
+    const small = join(f.root, "one.json");
+    writeFileSync(
+      small,
+      JSON.stringify([{ name: "double", edits: ["int"], verdicts: ["certified"] }]),
+    );
+    settings.targets[0].recordings = small;
+    settings.tokenBudget = 20;
+    writeFileSync(f.config, JSON.stringify(settings));
+    expect(await f.run("other/publish:after")).toBe("SIGKILL");
+    expect(await f.run("")).toBeNull();
+    const report = f.read(join(f.output, "report.md"));
+    for (const text of ["Merged: 2", "Tokens used: 20", "Shift ended: token_budget"])
+      expect(report).toContain(text);
+    expect(report).not.toContain("Not started");
+    const effects = JSON.parse(f.read(join(f.state, "../other/effects.json")));
+    for (const key of ["runs", "opens", "merges"]) expect(effects[key]).toHaveLength(1);
+  }, 60000);
+  it("recovers crashes after close and reopen without a second redelivery or waiting event", async () => {
+    const f = night();
+    const recordings = join(f.root, "recordings.json");
+    const settings = JSON.parse(f.read(f.config));
+    settings.targets[0].recordings = recordings;
+    writeFileSync(f.config, JSON.stringify(settings));
+    writeFileSync(
+      recordings,
+      JSON.stringify([{ name: "double", edits: ["int"], verdicts: ["certified"], blind: 1 }]),
+    );
+    for (const point of ["close_pr:during", "reopen_pr:during"])
+      expect(await f.run(point)).toBe("SIGKILL");
+    expect(await f.run("")).toBeNull();
+    const effects = JSON.parse(f.read(join(f.state, "effects.json")));
+    for (const key of ["runs", "opens", "pushes", "closes", "reopens", "merges"])
+      expect(effects[key]).toHaveLength(1);
+    expect(f.read(join(f.output, "night-shift.log")).match(/await_gate .*waiting/g)).toHaveLength(
+      1,
+    );
   }, 60000);
   it("survives two lost receipts in a single batch", async () => {
     const f = night();

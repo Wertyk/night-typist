@@ -3,7 +3,7 @@ schema_version = 1
 authentication = { primary = { source = "none" } }
 [model_profiles.flash]
 provider_profile = "ollama"
-base_model = "deepseek-v4.1-flash:cloud"
+base_model = "deepseek-v4.1-flash:1214-cloud"
 [roles]
 build = "flash"
 plan = "flash"

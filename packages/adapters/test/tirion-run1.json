@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "outcome": {
+    "status": "completed"
+  },
+  "exit_code": 0,
+  "exit_classification": "success",
+  "stop_reason": "end_turn",
+  "usage": {
+    "turn": {
+      "input_tokens": 150464,
+      "output_tokens": 7522,
+      "reasoning_output_tokens": null,
+      "cached_input_tokens": 131434,
+      "cache_write_input_tokens": null,
+      "estimated_usd_micros": null
+    },
+    "session": {
+      "input_tokens": 150464,
+      "output_tokens": 7522,
+      "reasoning_output_tokens": null,
+      "cached_input_tokens": 131434,
+      "cache_write_input_tokens": null,
+      "estimated_usd_micros": null
+    }
+  },
+  "provider": "ollama",
+  "configured_model": "deepseek-v4.1-flash:cloud",
+  "effective_model": "deepseek-v4.1-flash",
+  "model_steps": 8
+}

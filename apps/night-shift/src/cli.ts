@@ -28,7 +28,9 @@ export async function main(
     },
   });
   if (command === "doctor" && values.config) {
-    const { fatal, failed } = await doctor(readShift(resolve(root, values.config)), root);
+    const { fatal, failed } = await doctor(readShift(resolve(root, values.config)), root, {
+      signal,
+    });
     return fatal || failed.size ? 2 : 0;
   }
   const id = values.shift ?? (command === "start" ? new Date().toISOString().slice(0, 10) : "");

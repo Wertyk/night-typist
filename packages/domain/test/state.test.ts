@@ -8,7 +8,7 @@ const edges: Record<BatchState, readonly BatchState[]> = {
   annotated: ["certified", "rejected", "parked"],
   certified: ["published", "parked"],
   rejected: ["claimed", "parked"],
-  published: ["merged", "claimed", "parked"],
+  published: ["merged", "claimed", "parked", "planned"],
   merged: [],
   parked: [],
 };

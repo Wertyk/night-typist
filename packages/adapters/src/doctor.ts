@@ -11,6 +11,38 @@ import { witnessCli } from "./witness-cli/index.ts";
 function requireCheck(ok: unknown, reason: string) {
   if (!ok) throw new Misconfiguration(reason);
 }
+const commit = z.object({ sha: z.string() });
+const checkPage = z.object({
+  check_runs: z.array(z.object({ app: z.object({ slug: z.string().optional() }).nullish() })),
+});
+
+type Github = (path: string) => Promise<unknown>;
+async function hasSonarRun(github: Github, repo: string, sha: string) {
+  for (let page = 1; ; page++) {
+    const path = `${repo}/commits/${encodeURIComponent(sha)}/check-runs?filter=all&per_page=100&page=${page}`;
+    const { check_runs: runs } = checkPage.parse(await github(path));
+    if (runs.some((run) => run.app?.slug === "sonarqubecloud")) return true;
+    if (runs.length < 100) return false;
+  }
+}
+async function sonarApp(github: Github, { fork, base }: Target) {
+  const repo = `repos/${fork}`;
+  const seen = new Set<string>();
+  function inspect({ sha }: z.infer<typeof commit>) {
+    if (seen.has(sha)) return false;
+    seen.add(sha);
+    return hasSonarRun(github, repo, sha);
+  }
+  const path = `${repo}/commits?sha=${encodeURIComponent(base)}&per_page=5`;
+  for (const row of z.array(commit).parse(await github(path))) if (await inspect(row)) return true;
+  for (let page = 1; ; page++) {
+    const data = await github(`${repo}/pulls?state=all&per_page=100&page=${page}`);
+    const pulls = z.array(z.object({ head: commit })).parse(data);
+    for (const pr of pulls) if (await inspect(pr.head)) return true;
+    if (pulls.length < 100) return false;
+  }
+}
+
 export function prerequisites(
   root: string,
   model: string,
@@ -44,6 +76,7 @@ export function prerequisites(
       );
       return fork;
     },
+    sonarApp: (t: Target) => sonarApp(github, t),
     base(t: Target) {
       return githubForge({ ...t, repo: root, token }).headOfBaseBranch();
     },
@@ -75,7 +108,7 @@ export function prerequisites(
       );
       return version.stdout.trim();
     },
-    async disk() {
+    disk() {
       const fs = statfsSync(root);
       const bytes = system.freeBytes ?? fs.bavail * fs.bsize;
       requireCheck(bytes >= 1024 ** 3, "Need at least 1 GiB free.");
@@ -150,20 +183,18 @@ export function projectChecks({ project, base }: Target) {
         .parse(data)
         .profiles.find((p) => p.language === "py" && p.activeRuleCount !== 0);
       const required = "Sonar way comprehensive";
-      if (profile?.name !== required)
-        throw new Misconfiguration(
-          `Python type hints require "${required}"; found ${profile ? `"${profile.name}"` : "no active Python profile"}.`,
-        );
+      if (profile?.name !== required) {
+        const found = profile ? `"${profile.name}"` : "no active Python profile";
+        throw new Misconfiguration(`Python type hints require "${required}"; found ${found}.`);
+      }
       return profile.name;
     },
     async analysed(sha: string) {
       const data = await get("project_analyses/search", { project, branch: base, ps: "1" });
-      requireCheck(
-        z.object({ analyses: z.array(z.object({ revision: z.string().optional() })) }).parse(data)
-          .analyses[0]?.revision === sha,
-        "Latest analysis is not the base commit.",
-      );
-      return sha;
+      const { analyses } = z
+        .object({ analyses: z.array(z.object({ revision: z.string().optional() })) })
+        .parse(data);
+      return analyses[0]?.revision === sha;
     },
   };
 }

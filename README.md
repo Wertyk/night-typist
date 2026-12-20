@@ -61,4 +61,4 @@ restarts only crashes, with the original id. It reads `GITHUB_TOKEN` from `.env`
 
 Tirion is the main tool and writes all the code. Claude Code writes the briefs in
 [`docs/build-log`](docs/build-log) and reviews and tests the result. The models run through Ollama
-(`deepseek-v4.1-flash:cloud`).
+(`deepseek-v4.1-flash:1214-cloud`).

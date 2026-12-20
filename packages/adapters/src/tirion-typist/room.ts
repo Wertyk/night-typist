@@ -13,7 +13,8 @@ export type RoomOptions = {
   pythonPath: string[];
 };
 function quote(text: string) {
-  return `'${text.replaceAll("'", `'\\''`)}'`;
+  const escaped = text.replaceAll("'", String.raw`'\''`);
+  return `'${escaped}'`;
 }
 export async function room(state: string, path: string, options: RoomOptions) {
   const home = mkdtempSync(join(state, "home-"));

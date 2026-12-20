@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import {
   atomicWrite,
@@ -9,7 +9,13 @@ import {
   sqliteState,
   type Target,
 } from "@night-typist/adapters";
-import { type Journal, type ReportData, renderReport } from "@night-typist/application";
+import {
+  type Journal,
+  type ReportData,
+  renderReport,
+  reportSnapshot,
+} from "@night-typist/application";
+import type { Active } from "./actions.ts";
 import { createCrew, type ShiftOptions, shiftEvent } from "./crew.ts";
 import { preflight } from "./doctor.ts";
 import { type Progress, runTarget } from "./index.ts";
@@ -34,7 +40,10 @@ export function report(output: string, summary: Summary) {
     tokensUsed = 0,
     typed = 0;
   const sections = summary.parts.map(({ name, data, error }) => {
-    if (!data) return `## ${name}\n\n${error ? `misconfigured: ${error}` : "Not started"}\n`;
+    if (!data) {
+      const detail = error ? `misconfigured: ${error}` : "Not started";
+      return `## ${name}\n\n${detail}\n`;
+    }
     const n = data.numbers;
     merged += n.merged;
     parked += n.parked;
@@ -71,29 +80,71 @@ async function library(
     store.close();
   }
 }
+async function queuedTarget(
+  options: NightOptions,
+  target: ShiftConfig["targets"][number],
+  journal: Journal,
+) {
+  const part: Part = { name: target.name };
+  const item = { target, part, priority: 2, revisit: false };
+  if ("error" in target) return item;
+  const dir = join(options.state, target.name);
+  if (!existsSync(join(dir, "state.sqlite"))) return item;
+  const store = sqliteState(dir);
+  try {
+    if (!(await store.loadPlan(options.id))) return item;
+    const batches = await store.list();
+    // The resumed target can hit the budget before we revisit the other libraries.
+    part.data = reportSnapshot(batches, await scoped(journal, target.name).list());
+    const active = store.get<Active>("active");
+    if (active) {
+      const current = batches.find((b) => b.batchId === active.batchId);
+      // A deliberately deferred gate can coexist with the interrupted workflow.
+      item.priority = current?.pendingGate ? 1 : 0;
+    }
+    return item;
+  } finally {
+    store.close();
+  }
+}
 async function work(options: NightOptions, progress: Progress, journal: Journal, deadline: number) {
-  const parts: Part[] = [];
+  const queue = await Promise.all(
+    options.config.targets.map((target) => queuedTarget(options, target, journal)),
+  );
+  const parts = queue.map(({ part }) => part);
+  progress.tokens = parts.reduce((sum, p) => sum + (p.data?.numbers.tokensUsed ?? 0), 0);
+  queue.sort((a, b) => a.priority - b.priority);
   let endReason = "complete";
-  for (const target of options.config.targets) {
-    const part: Part = { name: target.name };
-    parts.push(part);
-    if (endReason !== "complete") continue;
+  async function visit(item: (typeof queue)[number]) {
+    const { target, part } = item;
+    // startNext adds this target's durable spend. Replace its contribution on a revisit.
+    progress.tokens -= part.data?.numbers.tokensUsed ?? 0;
     try {
       if ("error" in target) throw new Misconfiguration(target.error);
       const data = await library(options, target, progress, journal, deadline);
+      if (data.blind && !item.revisit) queue.push({ ...item, revisit: true });
       part.data = data;
-      progress.tokens += data.numbers.tokensUsed;
       if (data.endReason !== "misconfigured") endReason = data.endReason ?? "complete";
     } catch (error) {
       if (error instanceof ShiftEnded) {
         endReason = "shift_end";
-        continue;
+        return;
       }
       if (!(error instanceof Misconfiguration)) throw error;
       part.error = error.message;
       console.error(`${target.name}: ${error.message}`);
       await journal.append(shiftEvent("misconfigured", error.message, { target: target.name }));
+    } finally {
+      progress.tokens += part.data?.numbers.tokensUsed ?? 0;
     }
+  }
+  for (const item of queue) {
+    if (endReason !== "complete") break;
+    if (item.part.data && progress.completed >= options.limit) {
+      endReason = "max_batches";
+      break;
+    }
+    await visit(item);
   }
   if (parts.every((p) => p.error || p.data?.endReason === "misconfigured"))
     endReason = "misconfigured";
@@ -113,6 +164,7 @@ async function runNight(
           config,
           state,
           retryOutages(journal, signal, () => deadline),
+          { signal, deadline },
         );
     return await work({ ...options, config: checked }, progress, journal, deadline);
   } catch (error) {

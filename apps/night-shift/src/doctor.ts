@@ -1,25 +1,79 @@
+import { setTimeout as wait } from "node:timers/promises";
 import {
   Misconfiguration,
   prerequisites,
   projectChecks,
   type ShiftConfig,
+  type Target,
 } from "@night-typist/adapters";
 import { nightModel } from "./agents.ts";
 import { type retryOutages, ShiftEnded } from "./outages.ts";
 
+async function warnIfBlind(target: Target, checks: ReturnType<typeof prerequisites>) {
+  const label = `WARN ${target.name} SonarQube app:`;
+  try {
+    if (!(await checks.sonarApp(target))) console.log(`${label} no analysis seen yet on GitHub`);
+  } catch {
+    console.log(`${label} could not check GitHub analysis history`);
+  }
+}
+
+function needBase(): never {
+  throw new Misconfiguration("Missing base commit.");
+}
+
+type Timing = {
+  deadline?: number;
+  signal?: AbortSignal;
+  sleep?: (ms: number) => Promise<void>;
+};
+
+function baseProbe(sha: string, sonar: ReturnType<typeof projectChecks>, timing: Timing) {
+  if (!sha) return needBase;
+  const {
+    deadline = Infinity,
+    signal,
+    sleep = (ms: number) => wait(ms, undefined, { signal }),
+  } = timing;
+  // Retrying a service outage must not restart the analysis grace period.
+  const until = Math.min(deadline, Date.now() + 180000);
+  return async () => {
+    // Only a successful but stale response is advisory, never an outage.
+    do {
+      signal?.throwIfAborted();
+      if (Date.now() >= deadline) throw new ShiftEnded("shift_end");
+      if (await sonar.analysed(sha)) return sha;
+      const remaining = until - Date.now();
+      if (remaining > 0) await sleep(Math.min(5000, remaining));
+    } while (Date.now() < until);
+    if (Date.now() >= deadline) throw new ShiftEnded("shift_end");
+    return {
+      warning: `Base ${sha} not analysed after 3 minutes; comparing issues with the latest analysis.`,
+    };
+  };
+}
+
 export async function doctor(
   config: ShiftConfig,
   root: string,
-  system: { platform?: string; freeBytes?: number } = {},
+  system: Timing & { platform?: string; freeBytes?: number } = {},
   retry?: ReturnType<typeof retryOutages>,
 ) {
   const checks = prerequisites(root, nightModel.slice("ollama:".length), system);
   const failed = new Map<string, string>();
   const failures: string[] = [];
-  async function check(label: string, probe: () => Promise<string>, target?: string) {
+  async function check(
+    label: string,
+    probe: () => string | Promise<string | { warning: string }>,
+    target?: string,
+  ) {
     const name = target ? `${target} ${label}` : label;
     try {
-      const detail = retry ? await retry(name, probe) : await probe();
+      const detail = retry ? await retry(name, () => Promise.resolve(probe())) : await probe();
+      if (typeof detail !== "string") {
+        console.log(`WARN ${name}: ${detail.warning}`);
+        return "";
+      }
       console.log(`OK ${name}: ${detail.replaceAll(/[\r\n]/g, " ")}`);
       return detail;
     } catch (error) {
@@ -46,7 +100,7 @@ export async function doctor(
     if ("error" in t) {
       await check(
         "configuration",
-        async () => {
+        () => {
           throw new Misconfiguration(t.error);
         },
         t.name,
@@ -58,10 +112,8 @@ export async function doctor(
     const sha = await check(`base ${t.base}`, () => checks.base(t), t.name);
     await check("SonarQube project", sonar.project, t.name);
     await check("quality profile", sonar.profile, t.name);
-    const needBase = async () => {
-      throw new Misconfiguration("Missing base commit.");
-    };
-    await check("base analysed", sha ? () => sonar.analysed(sha) : needBase, t.name);
+    if (sha) await warnIfBlind(t, checks);
+    await check("base analysed", baseProbe(sha, sonar, system), t.name);
     await check("Witness", sha ? () => checks.witness(t, sha) : needBase, t.name);
   }
   return { fatal: failures.length > 0, failures, failed };
@@ -70,8 +122,9 @@ export async function preflight(
   config: ShiftConfig,
   root: string,
   retry: ReturnType<typeof retryOutages>,
+  timing: Timing = {},
 ): Promise<ShiftConfig> {
-  const { failures, failed } = await doctor(config, root, {}, retry);
+  const { failures, failed } = await doctor(config, root, timing, retry);
   if (failures.length) throw new Misconfiguration(failures.join("; "));
   return {
     ...config,

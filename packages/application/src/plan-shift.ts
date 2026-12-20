@@ -1,4 +1,4 @@
-import { planBatches } from "@night-typist/domain";
+import { planBatches, type Survey } from "@night-typist/domain";
 import type { BatchStore, Clock, Hasher, Journal, StoredBatch, Surveyor } from "./ports.ts";
 import type { Result } from "./result.ts";
 import { failure, success } from "./result.ts";
@@ -11,6 +11,21 @@ export type PlanShiftDeps = {
   readonly hasher: Hasher;
 };
 
+function refreshed(batch: StoredBatch, survey: Survey): StoredBatch {
+  const file = survey.files.find((f) => f.path === batch.file);
+  const current = batch.functions.map((fn) =>
+    file?.functions.find((f) => f.qualname === fn.qualname),
+  );
+  if (!file || file.readsAnnotations || current.some((fn) => !fn)) {
+    const note = file?.readsAnnotations ? "reads_annotations" : "function_missing";
+    return { ...batch, state: "parked", note };
+  }
+  const functions = current.flatMap((f) => (f && !f.annotated ? [f] : []));
+  if (!functions.length)
+    return { ...batch, state: "already_done", note: "Already annotated on base" };
+  return { ...batch, functions };
+}
+
 // Keep stable plan ids, but never offer an already annotated signature or stale line.
 export async function refreshPlan(
   deps: Pick<PlanShiftDeps, "store" | "surveyor">,
@@ -22,32 +37,9 @@ export async function refreshPlan(
   const planned = (await deps.store.list()).filter((b) => b.state === "planned").slice(0, 4);
   const available: StoredBatch[] = [];
   for (const batch of planned) {
-    const file = survey.files.find((f) => f.path === batch.file);
-    const current = batch.functions.map((fn) =>
-      file?.functions.find((f) => f.qualname === fn.qualname),
-    );
-    if (!file || file.readsAnnotations || current.some((fn) => !fn)) {
-      if (batch.batchId === active)
-        await deps.store.save({
-          ...batch,
-          state: "parked",
-          note: file?.readsAnnotations ? "reads_annotations" : "function_missing",
-        });
-      continue;
-    }
-    const functions = current.flatMap((f) => (f && !f.annotated ? [f] : []));
-    if (!functions.length) {
-      if (batch.batchId === active)
-        await deps.store.save({
-          ...batch,
-          state: "already_done",
-          note: "Already annotated on base",
-        });
-      continue;
-    }
-    const updated = { ...batch, functions };
-    await deps.store.save(updated);
-    available.push(updated);
+    const updated = refreshed(batch, survey);
+    if (updated.state === "planned" || batch.batchId === active) await deps.store.save(updated);
+    if (updated.state === "planned") available.push(updated);
   }
   return success(available);
 }

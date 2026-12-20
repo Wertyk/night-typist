@@ -11,6 +11,7 @@ import type {
   Worktree,
 } from "./ports.ts";
 import { type Result, success } from "./result.ts";
+import { addSpend } from "./tokens.ts";
 
 export type AnnotateBatchDeps = {
   readonly store: BatchStore;
@@ -84,6 +85,7 @@ async function typeFile(
       annotation: { kind: "annotated", worktree: previous.worktree },
       headSha: previous.commit.headSha,
       tokensUsed: previous.commit.tokensUsed,
+      ...(previous.commit.usage ? { usage: previous.commit.usage } : {}),
       ...(previous.commit.omissions ? { omissions: previous.commit.omissions } : {}),
     };
   }
@@ -97,14 +99,14 @@ async function typeFile(
     attempt.number,
   );
   const typed = await typist.run(brief, worktree);
-  const tokensUsed = attempt.tokensUsed + typed.tokensUsed;
+  const spend = addSpend(attempt, typed);
   if (typed.kind !== "complete") await typist.stop(worktree);
   if (typed.kind === "unavailable") {
     await workbench.cleanup(worktree);
     const annotation: Annotation = { kind: "unavailable", nextRun: run + 1 };
     return {
       ...attempt,
-      tokensUsed,
+      ...spend,
       annotation:
         typed.retryAfterMs === undefined
           ? annotation
@@ -113,11 +115,17 @@ async function typeFile(
   }
 
   // Only the file change, not the Typist's status, is evidence of success.
-  const commit = await workbench.commit(worktree, file, tokensUsed, typed.omissions);
+  const commit = await workbench.commit(
+    worktree,
+    file,
+    spend.tokensUsed,
+    typed.omissions,
+    spend.usage,
+  );
   if (commit.changed)
     return {
       ...attempt,
-      tokensUsed,
+      ...spend,
       headSha: commit.headSha,
       ...(typed.omissions ? { omissions: typed.omissions } : {}),
       annotation: { kind: "annotated", worktree },
@@ -125,7 +133,7 @@ async function typeFile(
   await workbench.cleanup(worktree);
   return {
     ...attempt,
-    tokensUsed,
+    ...spend,
     reason: typed.message || "Typist changed nothing",
     annotation: { kind: "rejected" },
   };

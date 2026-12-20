@@ -6,7 +6,12 @@ import {
   LocalSandbox,
   SubagentSupervisor,
 } from "@future-agi/omega-core";
-import type { CodeTypist, TypistResult, Worktree } from "@night-typist/application";
+import {
+  type CodeTypist,
+  type TypistResult,
+  tokenSpend,
+  type Worktree,
+} from "@night-typist/application";
 import { z } from "zod";
 import { Misconfiguration, Outage } from "../failures.ts";
 import { command } from "../process.ts";
@@ -22,7 +27,9 @@ const schema = z.object({
   outcome: z.object({ status: z.string(), reason: z.string().nullish() }).nullish(),
   error: z.string().nullish(),
   final_text: z.string().nullish(),
-  usage: tokens.nullish(),
+  usage: tokens
+    .extend({ turn: tokens.extend({ cached_input_tokens: z.number().nullish() }).nullish() })
+    .nullish(),
   cost: tokens.nullish(),
   retry_after_ms: z.number().nonnegative().optional(),
 });
@@ -37,9 +44,18 @@ export function parseResult(code: number, stdout: string, stderr: string): Typis
   if (code === 127 || code === 126)
     throw new Misconfiguration("Tirion is missing or not executable. Check PATH.");
   const result = parse(stdout);
-  const usage = result?.usage ?? result?.cost;
-  const tokensUsed =
-    usage?.total_tokens ?? (usage?.input_tokens ?? 0) + (usage?.output_tokens ?? 0);
+  const turn = result?.usage?.turn;
+  const legacy = result?.usage ?? result?.cost;
+  const spend = turn
+    ? tokenSpend({
+        input: turn.input_tokens ?? 0,
+        cached: turn.cached_input_tokens ?? 0,
+        output: turn.output_tokens ?? 0,
+      })
+    : {
+        tokensUsed:
+          legacy?.total_tokens ?? (legacy?.input_tokens ?? 0) + (legacy?.output_tokens ?? 0),
+      };
   const message =
     result?.error ||
     result?.outcome?.reason ||
@@ -63,8 +79,8 @@ export function parseResult(code: number, stdout: string, stderr: string): Typis
   ) {
     const retryAfterMs = result?.retry_after_ms;
     return retryAfterMs === undefined
-      ? { kind: "unavailable", tokensUsed }
-      : { kind: "unavailable", tokensUsed, retryAfterMs };
+      ? { kind: "unavailable", ...spend }
+      : { kind: "unavailable", ...spend, retryAfterMs };
   }
   const complete =
     code === 0 && ["complete", "completed", "success"].includes(result?.outcome?.status ?? "");
@@ -76,7 +92,7 @@ export function parseResult(code: number, stdout: string, stderr: string): Typis
   );
   return {
     kind: complete ? "complete" : "incomplete",
-    tokensUsed,
+    ...spend,
     message: message.slice(0, 500),
     ...(Object.keys(omissions).length ? { omissions } : {}),
   };
@@ -120,10 +136,8 @@ export async function stopTypist(state: string, tree: Worktree) {
     rmSync(file, { force: true });
   }
 }
-export function tirionTypist(
-  state: string,
-  options: RoomOptions = { minPython: "3.7", tests: ["tests"], pythonPath: [] },
-): CodeTypist {
+const defaultRoom: RoomOptions = { minPython: "3.7", tests: ["tests"], pythonPath: [] };
+export function tirionTypist(state: string, options: RoomOptions = defaultRoom): CodeTypist {
   return {
     stop: (tree) => stopTypist(state, tree),
     async run(brief, tree) {

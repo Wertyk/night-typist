@@ -9,7 +9,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { acquireLock } from "@night-typist/adapters";
+import { acquireLock, readJson, sqliteState, writeJson } from "@night-typist/adapters";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { pauseMs } from "../src/actions.ts";
 import { main } from "../src/cli.ts";
@@ -128,6 +128,16 @@ it("shares a budget and one report across targets, skipping an invalid one and r
   ])
     expect(report).toContain(term);
   expect(report.indexOf("boltons")).toBeLessThan(report.indexOf("second"));
+  for (const name of ["boltons", "second"]) {
+    const section = report.split(`## ${name}\n`)[1]?.split("\n## ")[0];
+    for (const term of [
+      "Input tokens: 12",
+      "Cached input tokens: 4",
+      "Output tokens: 2",
+      "Tokens used: 10",
+    ])
+      expect(section).toContain(term);
+  }
   const records = f
     .read("events.jsonl")
     .trim()
@@ -142,6 +152,101 @@ it("shares a budget and one report across targets, skipping an invalid one and r
   expect(await main(["report", "--shift", "test"], f.root)).toBe(0);
   expect(f.read("report.md")).toBe(report);
 }, 30000);
+function blindTargets(blind: number) {
+  const f = fixture();
+  const config = join(f.root, "shift.json");
+  const settings = JSON.parse(readFileSync(config, "utf8"));
+  const target = settings.targets[0];
+  const slow = join(f.root, "slow.json");
+  const fast = join(f.root, "fast.json");
+  const answer = { name: "double", edits: ["int"], verdicts: ["certified"] };
+  writeJson(slow, [{ ...answer, blind }]);
+  writeJson(fast, [answer]);
+  writeJson(config, {
+    ...settings,
+    targets: [
+      { ...target, recordings: slow },
+      { ...target, name: "other", recordings: fast },
+    ],
+  });
+  return f;
+}
+it("does not spend the batch cap on a blind wait or exceed it on the return visit", async () => {
+  const f = blindTargets(2);
+  expect(await f.run(["--max-batches", "1"])).toBe(0);
+  expect(f.read("report.md")).toContain("Shift ended: max_batches");
+  expect(f.read("report.md")).toContain("Merged: 1");
+  const effects = readJson<Record<string, string[]>>(join(f.state, "effects.json"));
+  expect(effects.polls).toHaveLength(2);
+  expect(effects.merges).toHaveLength(0);
+}, 15000);
+it.each([2, 3])(
+  "skips a target with %i blind polls and comes back once to the same PR",
+  async (blind) => {
+    const f = blindTargets(blind);
+    expect(await f.run(["--max-batches", "2"])).toBe(0);
+    const events = f
+      .read("events.jsonl")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    const message =
+      "SonarQube does not see pull requests of Wertyk/boltons. Give its GitHub App access to the repository.";
+    const log = f.read("night-shift.log");
+    expect(log).toContain(message);
+    expect(log.indexOf(message)).toBeLessThan(log.indexOf("[other]"));
+    expect(events.filter((e) => e.step === "await_gate" && e.outcome === "waiting")).toHaveLength(
+      2,
+    );
+    expect(events.filter((e) => e.step === "record").map((e) => e.evidence.target)).toEqual(
+      blind === 2 ? ["other", "boltons"] : ["other"],
+    );
+    const report = f.read("report.md");
+    expect(report).toContain(`Attempts: ${blind === 2 ? 2 : 1}`);
+    expect(report).toContain("Tokens used: 20");
+    expect(report).toContain("Parked (need a decision): 0");
+    expect(report.match(/## boltons\n/g)).toHaveLength(1);
+    const store = sqliteState(f.state);
+    try {
+      const [saved] = await store.list();
+      const state = blind === 2 ? "merged" : "planned";
+      expect(saved).toMatchObject({
+        state,
+        pullRequest: { state: blind === 2 ? "merged" : "open", number: 1 },
+      });
+      expect(saved?.attempts).toHaveLength(blind === 2 ? 1 : 0);
+    } finally {
+      store.close();
+    }
+    const effects = readJson<Record<string, string[]>>(join(f.state, "effects.json"));
+    for (const key of ["runs", "opens", "pushes", "closes", "reopens"])
+      expect(effects[key]).toHaveLength(1);
+    expect(effects.polls).toHaveLength(3);
+    if (blind === 3) {
+      expect(await f.run()).toBe(0);
+      expect(f.read("report.md")).toContain("Merged: 2");
+      expect(readJson(join(f.state, "effects.json"))).toMatchObject({
+        opens: effects.opens,
+        runs: effects.runs,
+        reopens: effects.reopens,
+      });
+    }
+  },
+  30000,
+);
+it("ends as misconfigured after a single final visit if the only target is blind", async () => {
+  const f = fixture();
+  const recordings = join(f.root, "blind.json");
+  const config = join(f.root, "shift.json");
+  writeJson(recordings, [{ name: "double", edits: ["int"], verdicts: ["certified"], blind: 20 }]);
+  writeJson(config, { ...readJson<object>(config), recordings });
+  expect(await f.run()).toBe(2);
+  expect(f.read("report.md")).toContain("Shift ended: misconfigured");
+  const effects = readJson<Record<string, string[]>>(join(f.state, "effects.json"));
+  expect(effects.polls).toHaveLength(3);
+  expect(effects.reopens).toHaveLength(1);
+  expect(effects.merges).toHaveLength(0);
+}, 15000);
 it("keeps private paths and credentials out of every public artifact and rebuilt report", async () => {
   const f = fixture();
   const file = join(f.root, "recordings.json");
@@ -170,7 +275,7 @@ it("keeps private paths and credentials out of every public artifact and rebuilt
     if (name === "certificates") continue;
     const content = f.read(name);
     expect(content).toContain("private.py");
-    for (const p of paths.filter(Boolean)) expect(content.includes(p)).toBe(false);
+    for (const p of paths.filter(Boolean)) expect(content).not.toContain(p);
   }
 }, 15000);
 it("requires a plan, reports all misconfigured targets without creating unsafe directories and rejects changed resumes", async () => {

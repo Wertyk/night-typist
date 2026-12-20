@@ -24,6 +24,13 @@ export function renderReport(data: ReportData): string {
     `- Functions typed: ${numbers.typed ?? 0}`,
     `- Attempts: ${numbers.attempts}`,
     `- Tokens used: ${numbers.tokensUsed}`,
+    ...(numbers.usage
+      ? [
+          `- Input tokens: ${numbers.usage.input}`,
+          `- Cached input tokens: ${numbers.usage.cached}`,
+          `- Output tokens: ${numbers.usage.output}`,
+        ]
+      : []),
     `- Shift ended: ${data.endReason ?? "not recorded"}`,
     "",
     ...section("Merged", data.merged),

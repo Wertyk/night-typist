@@ -20,6 +20,7 @@ import type {
   Shift,
   StoredBatch,
   Surveyor,
+  TokenUsage,
   TypistResult,
   WitnessBench,
   Workbench,
@@ -91,9 +92,20 @@ export class FakeWorkbench implements Workbench {
     this.active.set(`${batch.batchId}/${attempt}`, { path });
     return { path };
   }
-  async commit(worktree: Worktree, file: string, tokensUsed: number): Promise<CommitResult> {
+  async commit(
+    worktree: Worktree,
+    file: string,
+    tokensUsed: number,
+    _omissions?: CommitResult["omissions"],
+    usage?: TokenUsage,
+  ): Promise<CommitResult> {
     this.commits.push({ worktree: worktree.path, file });
-    const commit = { headSha: SHA(this.commits.length), changed: this.changed, tokensUsed };
+    const commit = {
+      headSha: SHA(this.commits.length),
+      changed: this.changed,
+      tokensUsed,
+      ...(usage ? { usage } : {}),
+    };
     if (commit.changed) this.committed.set(worktree.path, commit);
     return commit;
   }
@@ -169,6 +181,13 @@ export class FakeForge implements Forge {
     };
     this.prs.set(branchName, pr);
     return pr;
+  }
+  async setPullRequestState(pr: PullRequest, state: "open" | "closed"): Promise<PullRequest> {
+    const updated = { ...pr, state };
+    for (const [name, current] of this.prs) {
+      if (pr.number === current.number) this.prs.set(name, updated);
+    }
+    return updated;
   }
   async merge(pullRequest: PullRequest, _headSha: string, baseSha: string) {
     if (this.baseHead !== baseSha) return { state: "base_moved", baseSha: this.baseHead } as const;

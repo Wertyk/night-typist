@@ -37,12 +37,14 @@ export function sonarGate(
         signal: AbortSignal.timeout(Math.max(1, Math.min(30000, end - Date.now()))),
       });
     if (retryInShift) return request(); // The shift repeats the whole step, including the head check.
-    for (let i = 0; Date.now() < end; i++) {
+    let retries = 0;
+    while (Date.now() < end) {
       try {
         return await request();
       } catch (error) {
         if (!(error instanceof Outage) || end === Infinity) throw error;
-        await sleep(Math.min(outagePause(i, error), Math.max(0, end - Date.now())));
+        await sleep(Math.min(outagePause(retries, error), Math.max(0, end - Date.now())));
+        retries++;
       }
     }
     throw new Deadline();
@@ -64,34 +66,43 @@ export function sonarGate(
       if (!result.issues.length) throw new Unexpected("Incomplete issue page");
     }
   }
-  async function analysed(pullRequest: string, sha: string, end: number) {
+  async function listed(pullRequest: string, end: number) {
     const data = pulls.parse(await get("project_pull_requests/list", { project }, end));
-    return data.pullRequests.some((pr) => pr.key === pullRequest && pr.commit?.sha === sha);
+    return data.pullRequests.find((pr) => pr.key === pullRequest);
+  }
+  async function readGate(
+    pullRequest: string,
+    headSha: string,
+    end: number,
+  ): Promise<GateCheck | null> {
+    const data = gate.parse(
+      await get("qualitygates/project_status", { projectKey: project, pullRequest }, end),
+    );
+    const found = await issues({ componentKeys: project, pullRequest }, end);
+    if ((await listed(pullRequest, end))?.commit?.sha !== headSha) return null;
+    return { status: data.projectStatus.status === "OK" ? "passed" : "failed", issues: found };
   }
   return {
     baselineIssues: (file) => issues({ componentKeys: `${project}:${file}`, branch }, Infinity),
     async gate(pr, headSha, timeoutMs): Promise<GateCheck> {
       const end = Date.now() + timeoutMs,
         pullRequest = String(pr.number);
+      // An outage alone is not evidence that the project cannot see the PR.
+      let seen: boolean | undefined;
       try {
         while (Date.now() < end) {
-          if (await analysed(pullRequest, headSha, end)) {
-            const data = gate.parse(
-              await get("qualitygates/project_status", { projectKey: project, pullRequest }, end),
-            );
-            const found = await issues({ componentKeys: project, pullRequest }, end);
-            if (await analysed(pullRequest, headSha, end))
-              return {
-                status: data.projectStatus.status === "OK" ? "passed" : "failed",
-                issues: found,
-              };
+          const row = await listed(pullRequest, end);
+          seen ||= !!row;
+          if (row?.commit?.sha === headSha) {
+            const result = await readGate(pullRequest, headSha, end);
+            if (result) return result;
           }
           await sleep(Math.max(0, Math.min(5000, end - Date.now())));
         }
       } catch (error) {
         if (!(error instanceof Deadline)) throw error;
       }
-      return { status: "timeout", issues: [] };
+      return { status: seen === false ? "blind" : "timeout", issues: [] };
     },
   };
 }

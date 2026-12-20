@@ -1,9 +1,9 @@
 export type { AnnotateBatchDeps, AnnotateBatchValue } from "./annotate-batch.ts";
 export { annotateBatch } from "./annotate-batch.ts";
 export type { AwaitGateDeps, AwaitGateValue } from "./await-gate.ts";
-export { awaitGate } from "./await-gate.ts";
+export { awaitGate, resumeGate } from "./await-gate.ts";
 export type { BuildReportDeps, ReportData, ReportLine } from "./build-report.ts";
-export { buildReport } from "./build-report.ts";
+export { batchTokens, buildReport, reportSnapshot } from "./build-report.ts";
 export type { ClaimBatchDeps, ClaimBatchValue } from "./claim-batch.ts";
 export { claimBatch } from "./claim-batch.ts";
 export type { JudgeBatchDeps, JudgeBatchValue } from "./judge-batch.ts";
@@ -50,5 +50,6 @@ export { publishBatch } from "./publish-batch.ts";
 export { renderReport } from "./report-markdown.ts";
 export type { Failure, Result } from "./result.ts";
 export { failure, success } from "./result.ts";
+export { type TokenSpend, type TokenUsage, tokenSpend } from "./tokens.ts";
 export type { WitnessBatchDeps, WitnessBatchValue } from "./witness-batch.ts";
 export { witnessBatch } from "./witness-batch.ts";

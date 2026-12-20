@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { readShift } from "@night-typist/adapters";
+import { Outage, readShift } from "@night-typist/adapters";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { main } from "../src/cli.ts";
 import { doctor, preflight } from "../src/doctor.ts";
@@ -26,13 +26,19 @@ function fixture(profileName = "Sonar way comprehensive") {
     project: true,
   };
   const sha = "a".repeat(40);
+  const analysis = { elapsed: 0, readyAt: 0, offlineUntil: 0, polls: 0 };
+  vi.spyOn(Date, "now").mockImplementation(() => analysis.elapsed);
+  const sleep = async (ms: number) => {
+    analysis.elapsed += ms;
+  };
+  const history = { seen: "", inspected: [] as string[], denied: false, paged: false };
   const http = vi.fn(async (url: string, init: RequestInit) => {
     const { pathname: path, searchParams } = new URL(url);
     const headers = new Headers(init.headers);
     expect(headers.has("Authorization")).toBe(url.includes("api.github.com"));
     if (path.endsWith("/api/chat")) {
       expect(JSON.parse(String(init.body))).toMatchObject({
-        model: "deepseek-v4.1-flash:cloud",
+        model: "deepseek-v4.1-flash:1214-cloud",
         stream: false,
         options: { num_predict: expect.any(Number) },
       });
@@ -42,6 +48,26 @@ function fixture(profileName = "Sonar way comprehensive") {
     if (path.endsWith("/user")) return Response.json({ login: "crew" });
     if (path.includes("/git/ref/"))
       return checks.base ? Response.json({ object: { sha } }) : new Response(null, { status: 404 });
+    if (path.endsWith("/commits")) {
+      expect(searchParams.get("sha")).toBe("master");
+      expect(searchParams.get("per_page")).toBe("5");
+      return Response.json(Array.from({ length: 5 }, (_, i) => ({ sha: `base-${i}` })));
+    }
+    if (path.endsWith("/pulls")) {
+      expect(searchParams.get("state")).toBe("all");
+      if (history.paged && searchParams.get("page") === "1")
+        return Response.json(Array(100).fill({ head: { sha: "base-1" } }));
+      return Response.json([{ head: { sha: "base-1" } }, { head: { sha: "pr" } }]);
+    }
+    if (path.endsWith("/check-runs")) {
+      if (history.denied) return new Response(null, { status: 403 });
+      const commit = path.split("/").at(-2) ?? "";
+      history.inspected.push(commit);
+      if (history.paged && commit === "pr" && searchParams.get("page") === "1")
+        return Response.json({ check_runs: Array(100).fill({ app: null }) });
+      const slug = history.seen === commit ? "sonarqubecloud" : "github-actions";
+      return Response.json({ check_runs: [{ name: "sonarqubecloud", app: { slug } }] });
+    }
     if (path.includes("/repos/"))
       return Response.json({
         permissions: { push: checks.rights, pull: true },
@@ -64,8 +90,15 @@ function fixture(profileName = "Sonar way comprehensive") {
           : [],
       });
     }
-    if (path.endsWith("project_analyses/search"))
-      return Response.json({ analyses: [{ revision: checks.analysed ? sha : "previous" }] });
+    if (path.endsWith("project_analyses/search")) {
+      expect(searchParams.get("branch")).toBe("master");
+      expect(searchParams.get("ps")).toBe("1");
+      if (!checks.analysed) return new Response(null, { status: 403 });
+      analysis.polls++;
+      if (analysis.elapsed < analysis.offlineUntil) return new Response(null, { status: 503 });
+      const revision = analysis.elapsed >= analysis.readyAt ? sha : "previous";
+      return Response.json({ analyses: [{ revision }] });
+    }
     throw new Error("unexpected probe");
   });
   vi.stubGlobal("fetch", http);
@@ -91,6 +124,9 @@ function fixture(profileName = "Sonar way comprehensive") {
   return {
     root,
     checks,
+    analysis,
+    sleep,
+    history,
     command,
     http,
     stub,
@@ -122,6 +158,39 @@ it("doctor checks the pinned base, permissions, profile and local prerequisites 
   expect(f.http.mock.calls.filter(([url]) => url.includes("components/show"))).toHaveLength(1);
   expect(f.command()).toContain("survey");
   expect(f.command()).not.toContain("push");
+});
+it("warns once without failing preflight when no GitHub check belongs to the SonarQube app", async () => {
+  const f = fixture();
+  expect(await preflight(f.config, f.root, async (_key, probe) => probe())).toEqual(f.config);
+  expect(f.history.inspected).toEqual(["base-0", "base-1", "base-2", "base-3", "base-4", "pr"]);
+  expect(
+    f
+      .lines()
+      .split("\n")
+      .filter((line) => line.startsWith("WARN")),
+  ).toEqual(["WARN boltons SonarQube app: no analysis seen yet on GitHub"]);
+});
+it.each(["base-4", "pr"])("accepts a sonarqubecloud check run on %s", async (commit) => {
+  const f = fixture();
+  f.history.seen = commit;
+  expect(await main(["doctor", "--config", f.path], f.root)).toBe(0);
+  expect(f.history.inspected).toContain(commit);
+  expect(f.lines()).not.toContain("WARN");
+});
+it("finds the app on later pages of pull requests and check runs", async () => {
+  const f = fixture();
+  f.history.paged = true;
+  f.history.seen = "pr";
+  expect(await main(["doctor", "--config", f.path], f.root)).toBe(0);
+  expect(f.history.inspected.slice(-2)).toEqual(["pr", "pr"]);
+  expect(f.lines()).not.toContain("WARN");
+});
+it("keeps a denied check-run lookup advisory, distinct from an empty history", async () => {
+  const f = fixture();
+  f.history.denied = true;
+  expect(await main(["doctor", "--config", f.path], f.root)).toBe(0);
+  expect(f.lines()).toContain("WARN boltons SonarQube app: ");
+  expect(f.lines()).not.toContain("no analysis seen");
 });
 it.each(["Sonar way core", "Sonar way comprehensive copy"])(
   "fails on %s and names the required Python profile",
@@ -162,7 +231,63 @@ it("does not wait for target services after a fatal prerequisite fails at start"
   );
   expect(f.http.mock.calls.filter(([url]) => url.includes("/repos/"))).toHaveLength(0);
 });
-it("reports every failed probe, including low disk, a stale analysis and battery operation", async () => {
+it("waits for the new base after a merge and stops polling as soon as it is analysed", async () => {
+  const f = fixture();
+  f.history.seen = "pr";
+  f.analysis.readyAt = 60000;
+  const result = await doctor(f.config, f.root, { sleep: f.sleep });
+  expect(result.failed.size).toBe(0);
+  expect(f.analysis.polls).toBeGreaterThan(1);
+  expect(f.analysis.elapsed).toBe(60000);
+  expect(f.lines()).toContain(`OK boltons base analysed: ${"a".repeat(40)}`);
+  expect(f.lines()).not.toContain("WARN");
+});
+it("warns after three minutes and keeps the library in the start queue with the latest analysis", async () => {
+  const f = fixture();
+  f.analysis.readyAt = Infinity;
+  const checked = await preflight(f.config, f.root, async (_key, probe) => probe(), {
+    sleep: f.sleep,
+  });
+  expect(checked).toEqual(f.config);
+  expect(f.analysis.elapsed).toBe(180000);
+  expect(f.analysis.polls).toBeGreaterThan(1);
+  expect(f.lines()).toMatch(/WARN boltons base analysed: .*latest analysis/i);
+  expect(f.lines()).not.toMatch(/(OK|FAIL) boltons base analysed/);
+  expect(f.lines()).toContain("OK boltons Witness");
+});
+it("requires a real analysis response after a service outage outlasts the grace period", async () => {
+  const f = fixture();
+  f.analysis.offlineUntil = 200000;
+  const checked = await preflight(
+    f.config,
+    f.root,
+    async (_key, probe) => {
+      try {
+        return await probe();
+      } catch (error) {
+        if (!(error instanceof Outage)) throw error;
+        await f.sleep(f.analysis.offlineUntil);
+        return probe();
+      }
+    },
+    { sleep: f.sleep },
+  );
+  expect(checked).toEqual(f.config);
+  expect(f.analysis.polls).toBe(2);
+  expect(f.lines()).toContain("OK boltons base analysed");
+});
+it("stops the analysis wait at the shift deadline rather than skipping the target", async () => {
+  const f = fixture();
+  f.analysis.readyAt = Infinity;
+  await expect(
+    preflight(f.config, f.root, async (_key, probe) => probe(), {
+      sleep: f.sleep,
+      deadline: 2300,
+    }),
+  ).rejects.toThrow(ShiftEnded);
+  expect(f.analysis.elapsed).toBe(2300);
+});
+it("reports every failed probe, including low disk, a denied analysis and battery operation", async () => {
   const f = fixture();
   for (const k of Object.keys(f.checks) as (keyof typeof f.checks)[]) f.checks[k] = false;
   f.checks.base = true;
@@ -172,6 +297,7 @@ it("reports every failed probe, including low disk, a stale analysis and battery
   const result = await doctor(f.config, f.root, { platform: "darwin", freeBytes: 0 });
   expect(result.fatal).toBe(true);
   expect(result.failed.has("boltons")).toBe(true);
+  expect(result.failed.get("boltons")).toContain("base analysed: SonarQube: HTTP 403");
   expect(f.lines().match(/FAIL/g)?.length).toBeGreaterThanOrEqual(9);
   expect(await main(["doctor", "--config", f.path], f.root)).toBe(2);
 });

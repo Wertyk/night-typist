@@ -39,6 +39,8 @@ it("distinguishes git network failures, auth and stale leases; missing Tirion ca
       "Could not resolve host: example",
       "Failed to connect",
       "The requested URL returned error: 502",
+      "HTTP 429",
+      "Operation timed out",
       "RPC failed; curl 56 Connection reset by peer",
     ]) {
       run.mockResolvedValueOnce({ ...failure, stderr });

@@ -49,8 +49,9 @@ it("recovers a detached commit containing even unrelated edits and its exact tok
   });
   expect((await bench.commit(tree, batch.file, 2)).changed).toBe(false);
   writeFileSync(join(tree.path, "other"), "unrelated");
-  const commit = await bench.commit(tree, batch.file, 17);
-  expect(commit.changed).toBe(true);
+  const usage = { input: 20, cached: 9, output: 6 };
+  const commit = await bench.commit(tree, batch.file, 17, undefined, usage);
+  expect(commit).toMatchObject({ changed: true, tokensUsed: 17, usage });
   expect(await bench.findAttempt({ batchId: batch.batchId, attempt: 1 })).toEqual({
     worktree: tree,
     commit,
@@ -139,6 +140,24 @@ it("never kills an unrelated PID and escalates for a matching process ignoring T
   await stopTypist(dir, tree);
   expect(await exited).toEqual([null, "SIGKILL"]);
 }, 15000);
+it("charges only uncached input and output from Tirion's recorded turn, never the session", () => {
+  // run1.json from night-typist-spike, stripped of text, identifiers and request details.
+  const recording = readFileSync(join(import.meta.dirname, "tirion-run1.json"), "utf8");
+  const spend = { tokensUsed: 26552, usage: { input: 150464, cached: 131434, output: 7522 } };
+  expect(parseResult(0, recording, "")).toMatchObject({ kind: "complete", ...spend });
+  const result = JSON.parse(recording);
+  result.usage.session.input_tokens += 500;
+  expect(parseResult(75, JSON.stringify(result), "")).toMatchObject({
+    kind: "unavailable",
+    ...spend,
+  });
+  result.usage.turn.cached_input_tokens = null;
+  expect(parseResult(1, JSON.stringify(result), "")).toMatchObject({
+    kind: "incomplete",
+    tokensUsed: 157986,
+    usage: { input: 150464, cached: 0, output: 7522 },
+  });
+});
 it("handles status, limits, usage and malformed replies without exposing model text", () => {
   expect(
     parseResult(1, '{"error":"usage_limit","retry_after_ms":4200,"cost":{"total_tokens":3}}', ""),
@@ -181,7 +200,7 @@ it("isolates the Typist, blocks questions and previews by absolute path without 
   );
   const result = await tirionTypist(state, {
     witnessProject: state,
-    tests: ["pkg/tests"],
+    tests: ["pkg/tests", "it's a path"],
     minPython: "3.10",
     pythonPath: ["src"],
   }).run("work", tree);
@@ -204,7 +223,7 @@ it("isolates the Typist, blocks questions and previews by absolute path without 
     });
   expect(check().stdout).toContain("CERTIFIED preview");
   for (const term of [
-    "--tests pkg/tests",
+    "--tests pkg/tests --tests it's a path",
     "--python-path src",
     "--min-python 3.10",
     "--file sample.py",

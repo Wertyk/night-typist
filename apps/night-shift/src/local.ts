@@ -11,14 +11,15 @@ import {
   stopTypist,
   writeJson,
 } from "@night-typist/adapters";
-import type {
-  CodeTypist,
-  Forge,
-  PullRequest,
-  QualityGate,
-  Surveyor,
-  WitnessBench,
-  Worktree,
+import {
+  type CodeTypist,
+  type Forge,
+  type PullRequest,
+  type QualityGate,
+  type Surveyor,
+  tokenSpend,
+  type WitnessBench,
+  type Worktree,
 } from "@night-typist/application";
 import type { Certificate } from "@night-typist/domain";
 
@@ -27,6 +28,7 @@ type Answer = {
   edits: string[];
   verdicts: Certificate["verdict"][];
   issues?: string[];
+  blind?: number;
   reason?: string;
   unavailable?: boolean;
   error?: string;
@@ -35,6 +37,9 @@ type Effects = {
   pending?: { name: string; headSha: string };
   pushes: string[];
   opens: string[];
+  closes?: string[];
+  reopens?: string[];
+  polls?: string[];
   merges: string[];
   runs: string[];
   prs: Record<string, PullRequest>;
@@ -174,6 +179,18 @@ function localForge(
       inject("open_pr:during");
       return pr;
     },
+    setPullRequestState(pr, state) {
+      const name = effects.opens[pr.number - 1];
+      if (!name) throw new Error("Unknown PR");
+      const updated = { ...pr, state };
+      effects.prs[name] = updated;
+      const key = state === "closed" ? "closes" : "reopens";
+      effects[key] ??= [];
+      effects[key].push(name);
+      save();
+      inject(state === "closed" ? "close_pr:during" : "reopen_pr:during");
+      return Promise.resolve(updated);
+    },
     async merge(pr, headSha, baseSha) {
       const name = effects.opens[pr.number - 1];
       if (!name) throw new Error("Unknown PR");
@@ -245,10 +262,19 @@ export function localServices(
       const pause = a.unavailable && attempt === 1 && !effects.runs.includes(key);
       effects.runs.push(key);
       save();
-      if (pause) return { kind: "unavailable", tokensUsed: 1, retryAfterMs: 1 };
+      if (pause)
+        return {
+          kind: "unavailable",
+          ...tokenSpend({ input: 1, cached: 0, output: 0 }),
+          retryAfterMs: 1,
+        };
       writeFileSync(join(state, `${batch.batchId}-${attempt}.txt`), brief);
       writeFileSync(join(tree.path, batch.file), source(a, a.edits[attempt - 1]));
-      return { kind: "incomplete", message: "recorded", tokensUsed: 10 };
+      return {
+        kind: "incomplete",
+        message: "recorded",
+        ...tokenSpend({ input: 12, cached: 4, output: 2 }),
+      };
     },
   };
   const witness: WitnessBench = {
@@ -294,7 +320,14 @@ export function localServices(
     async gate(pr) {
       const name = effects.opens[pr.number - 1];
       const a = answers().find((row) => name?.startsWith(`nt/${row.name}-`));
-      if (!a) throw new Error("No recorded gate");
+      if (!name || !a) throw new Error("No recorded gate");
+      if (a.blind) {
+        effects.polls ??= [];
+        effects.polls.push(name);
+        save();
+        if (effects.polls.filter((n) => n === name).length <= a.blind)
+          return { status: "blind", issues: [] };
+      }
       const message = a.issues?.[effects.pushes.filter((b) => b === name).length - 1];
       return {
         status: "passed",

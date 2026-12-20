@@ -169,11 +169,40 @@ it("backs off, pins analysis to a commit and reads every issue page for that PR 
   for (const url of api.requests.slice(-4, -1))
     expect(url.searchParams.get("pullRequest")).toBe("1");
 });
-it("never accepts an absent analysis or an HTTP error as evidence", async () => {
-  const api = await server((url) => (url.pathname.endsWith("list") ? { pullRequests: [] } : 403));
+it.each([
+  { pulls: [], status: "blind" },
+  { pulls: [{ key: "2", commit: { sha: head } }], status: "blind" },
+  { pulls: [{ key: "1", commit: { sha: base } }], status: "timeout" },
+  { pulls: [{ key: "1", commit: null }], status: "timeout" },
+])("distinguishes a $status gate for $pulls from an HTTP error", async ({ pulls, status }) => {
+  const api = await server((url) =>
+    url.pathname.endsWith("list") ? { pullRequests: pulls } : 403,
+  );
   const gate = sonarGate("fork", "main", api.url);
-  expect((await gate.gate(pr, head, 30)).status).toBe("timeout");
+  expect(await gate.gate(pr, head, 150)).toEqual({ status, issues: [] });
   await expect(gate.baselineIssues("mod.py")).rejects.toThrow("403");
+});
+it("requests redelivery by changing only the state of the same GitHub pull request", async () => {
+  const calls: unknown[] = [];
+  const api = await server((url, method, body) => {
+    const data = JSON.parse(body);
+    calls.push([method, url.pathname, data]);
+    return { number: 1, html_url: pr.url, head: { sha: head }, base: { sha: base }, ...data };
+  });
+  const forge = githubForge({
+    repo: ".",
+    fork: "user/fork",
+    base: "main",
+    token: "token",
+    api: api.url,
+  });
+  const closed = await forge.setPullRequestState(pr, "closed");
+  expect(closed).toEqual({ ...pr, state: "closed" });
+  expect(await forge.setPullRequestState(closed, "open")).toEqual(pr);
+  expect(calls).toEqual([
+    ["PATCH", "/repos/user/fork/pulls/1", { state: "closed" }],
+    ["PATCH", "/repos/user/fork/pulls/1", { state: "open" }],
+  ]);
 });
 it("finds closed and merged PRs, checks base movement and pins the squash head", async () => {
   const bodies: string[] = [];

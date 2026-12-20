@@ -87,3 +87,52 @@ space, that the Mac is on mains power. Exit `0` only if all is well. `start` run
 
 The crash matrix covers the new steps, an outage in every outside step, and two targets. `pnpm check:all` passes, also when `main` is
 merged, coverage of the changed code is at least 90%. Do not start a live shift and do not touch `witness/`. Do not commit.
+
+# Second look: the first live batch
+
+The first live batch went well up to the pull request: picked in 4 seconds, typed in 49, certified at the first attempt in 4. Then
+SonarQube never analysed it. Its GitHub App had no access to the new fork, so no event ever arrived. At night every batch of that
+library would have waited five minutes and gone to a human.
+
+1. **Notice a blind gate.** When the time limit passes and SonarQube does not list the pull request at all (not: lists it with an older
+   commit), that is a `blind` gate, not a `timeout`. The first one in a target: close and reopen the pull request once, which sends the
+   event again, and wait once more. If it stays blind, the target is misconfigured: the batch goes back to `planned` without using up an
+   attempt, its pull request stays open and is reused later, the journal says
+   `SonarQube does not see pull requests of <fork>. Give its GitHub App access to the repository.`, and the shift goes on with the next
+   library. Before it ends, the shift comes back to skipped targets once.
+2. **`doctor` warns about it:** if no commit among the last 5 of the base branch and no pull request has a check run of the app
+   `sonarqubecloud`, print `WARN <name> SonarQube app: no analysis seen yet on GitHub`. A warning does not fail the preflight.
+3. While it waits for the gate the journal gets one `await_gate waiting` event, so that the log shows what the crew is doing.
+
+SonarQube reports 18 issues on pull request 4, the gate is green. Fix them all:
+
+| Rule | Where |
+|---|---|
+| S3776 | `night.ts:74` (16), `outages.ts:33` (17), `build-report.ts:44` (18), `plan-shift.ts:15` (16) |
+| S1994 | `sonar-gate/index.ts:40` |
+| S4624 | `adapters/doctor.ts:155`, `night.ts:37`, `room.ts:16` |
+| S3358 | `agents.ts:65` |
+| S5843, S6397 | `failures.ts:64`, `config.ts:16` |
+| S7503 | `actions.ts:150`, `night-shift/doctor.ts:61`, `adapters/doctor.ts:78` |
+| S1874, S7737, S7780, S5906 | `config.ts:49`, `tirion-typist/index.ts:125`, `room.ts:16`, `shift.test.ts:173` |
+
+Tests first, `pnpm check:all` passes. Do not start a live shift. Do not touch `runs/`. Do not commit.
+
+# Third look: live batches with a pulled plug
+
+Ten live batches went through, nearly all at the first attempt, about 90 seconds each. The process was killed with `SIGKILL` while the
+Typist worked and again right after a pull request was published: one pull request and one merge per batch both times. Three things to
+fix before the first night:
+
+1. **Never skip a library because of our own merge.** A restart seconds after a merge ended with `Latest analysis is not the base
+   commit`, and the whole target was skipped as misconfigured. SonarQube needs up to a minute for the new base. `doctor` and `start` wait
+   for it up to 3 minutes; after that it is a warning, not a failure: old issues are then compared with the latest analysis there is.
+2. **Finish what was begun.** After a restart the shift went back to the first target and left a published batch of the second one
+   waiting. A target with an unfinished batch comes first, then the configured order.
+3. **Tokens are always 0.** Tirion reports them in `usage.turn`: `input_tokens`, `cached_input_tokens`, `output_tokens`. The fake result in
+   the tests had another shape; use a recorded real one (`~/Projects/night-typist-spike/out/run1.json`, without its text). The report shows
+   input, cached and output tokens per library, and the budget counts input without the cached part plus output.
+4. `shifts/night-1.json` gets `boltons` as its last target (3 functions, 3.7, as in `shifts/boltons.json`), so that a fast night does not run
+   out of work.
+
+Tests first, `pnpm check:all` passes. Do not start a live shift. Do not touch `runs/`. Do not commit.

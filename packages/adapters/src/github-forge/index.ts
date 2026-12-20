@@ -107,6 +107,9 @@ export function githubForge({
         return;
       await request(`pulls/${pr.number}`, "PATCH", description);
     },
+    async setPullRequestState(pr, state) {
+      return pull(await request(`pulls/${pr.number}`, "PATCH", { state }));
+    },
     async merge(pr, headSha, baseSha) {
       const current = await headOfBaseBranch();
       if (current !== baseSha) return { state: "base_moved", baseSha: current };

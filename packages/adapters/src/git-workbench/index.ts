@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
-import type { AttemptRef, Workbench, Worktree } from "@night-typist/application";
+import type { AttemptRef, TokenSpend, Workbench, Worktree } from "@night-typist/application";
 import type { Batch } from "@night-typist/domain";
 import { gitFailure } from "../failures.ts";
 import { readJson, writeJson } from "../journal/index.ts";
@@ -29,12 +29,11 @@ export function git(cwd: string, ...args: string[]) {
   return remoteGit(cwd, "", ...args);
 }
 
-type Run = {
+type Run = TokenSpend & {
   worktree: Worktree;
   batch: Batch;
   attempt: number;
   baseSha: string;
-  tokensUsed: number;
   suspended?: string;
   omissions?: Readonly<Record<string, string>>;
 };
@@ -114,6 +113,7 @@ export async function gitWorkbench(
         headSha,
         tokensUsed,
         changed: true,
+        ...(run.usage ? { usage: run.usage } : {}),
         ...(run.omissions ? { omissions: run.omissions } : {}),
       },
     };
@@ -129,15 +129,16 @@ export async function gitWorkbench(
       await git(repo, "worktree", "add", "--detach", worktree.path, baseSha);
       return worktree;
     },
-    async commit(tree, file, tokensUsed, omissions?) {
+    async commit(tree, file, tokensUsed, omissions?, usage?) {
+      const spend = usage ? { tokensUsed, usage } : { tokensUsed };
       const info = readJson<Run>(meta(tree));
       const { batch, attempt, baseSha } = info;
       // Stage the entire tree. A forbidden second file must reach certification.
       await git(tree.path, "add", "-A");
       const index = await git(tree.path, "write-tree");
       if (index === (await git(repo, "rev-parse", `${baseSha}^{tree}`)))
-        return { changed: false, headSha: baseSha, tokensUsed };
-      writeJson(meta(tree), { ...info, tokensUsed, omissions });
+        return { changed: false, headSha: baseSha, ...spend };
+      writeJson(meta(tree), { ...info, ...spend, omissions });
       const names = batch.functions.map((fn) => fn.qualname).join(", ");
       const message = `Annotate ${names} in ${file}\n\nBatch: ${batch.batchId}\nAttempt: ${attempt}`;
       await git(
@@ -152,7 +153,7 @@ export async function gitWorkbench(
       );
       const headSha = await git(tree.path, "rev-parse", "HEAD");
       await retain(info, headSha);
-      return { changed: true, headSha, tokensUsed };
+      return { changed: true, headSha, ...spend };
     },
   } satisfies Workbench;
   return {
