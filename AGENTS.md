@@ -26,6 +26,10 @@ pnpm check:all                   # both
 `pnpm check:witness` runs inside `witness/` against `uv.lock`; run `uv lock` there after changing
 Python dependencies.
 
+Run the Witness with
+`uv run --project witness witness certify --repo <dir> --base <sha> --head <sha> --file <path>`
+to decide whether a commit changed nothing but type annotations in one file.
+
 ## Code rules
 
 - There is no build step. Node runs `.ts` files directly: `exports` point at `./src/index.ts`,
