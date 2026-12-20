@@ -53,3 +53,17 @@ pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
 ```
+
+## Fourth look: SonarQube without a stored token
+
+The SonarQube organization now has secretless analysis turned on, so CI does not need a `SONAR_TOKEN` secret. Change
+`.github/workflows/ci.yml`:
+
+- add `id-token: write` to the job's permissions and keep `contents: read`; nothing else;
+- right before the scan, add a step that uses
+  `SonarSource/sonarqube-auth-action@b372e2c2930aadfcc4f4399446da1e12772709ad # v1.2.0`;
+- remove every mention of `secrets.SONAR_TOKEN`, the `env` block that carried it, and the "skipped" notice: the scan always
+  runs, and a failing scan fails the job;
+- pass `-Dsonar.qualitygate.wait=true` to the scan, so a red quality gate fails CI.
+
+Remove `SONAR_TOKEN` from `.env.example`: the crew reads the gate of public projects without a token.
