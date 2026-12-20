@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, lstatSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
+import { executable } from "@night-typist/adapters/process";
 
 export async function finishEdit(pid: string, parent: number) {
   const end = Date.now() + 2000;
@@ -27,7 +28,7 @@ export async function applyEdit([pid, log, tree]: string[], input: string) {
   const { batchId, attempt, file, patch } = JSON.parse(input);
   writeFileSync(log, JSON.stringify({ batchId, attempt }), { flag: "wx", flush: true });
   if (!patch) return;
-  execFileSync("git", ["apply", "--index", "-"], { cwd: tree, input: patch });
+  execFileSync(executable("git"), ["apply", "--index", "-"], { cwd: tree, input: patch });
   const path = join(tree, file);
   if (!lstatSync(path, { throwIfNoEntry: false })?.isFile()) return;
   const typed = readFileSync(path);

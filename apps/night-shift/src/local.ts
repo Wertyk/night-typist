@@ -117,16 +117,26 @@ async function orphan(state: string, tree: Worktree) {
     await wait(10);
   }
 }
-function localForge(
-  repo: string,
-  remote: string,
-  base: string,
-  effects: Effects,
-  save: () => void,
-  inject: (p: string) => void,
-  squash: boolean,
-  exposed?: () => Promise<void>,
-): Forge {
+type LocalForgeOptions = {
+  repo: string;
+  remote: string;
+  base: string;
+  effects: Effects;
+  save: () => void;
+  inject: (p: string) => void;
+  squash: boolean;
+  exposed: (() => Promise<void>) | undefined;
+};
+function localForge({
+  repo,
+  remote,
+  base,
+  effects,
+  save,
+  inject,
+  squash,
+  exposed,
+}: LocalForgeOptions): Forge {
   const headOfBaseBranch = () => git(remote, "rev-parse", `refs/heads/${base}`);
   const leases = new Map<string, string>();
   // A push changes a bare ref and the file service cannot commit its count
@@ -378,6 +388,6 @@ export function localServices(
     typist,
     witness,
     qualityGate,
-    forge: localForge(bench.repo, remote, base, effects, save, inject, squash, exposed),
+    forge: localForge({ repo: bench.repo, remote, base, effects, save, inject, squash, exposed }),
   };
 }

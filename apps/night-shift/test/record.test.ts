@@ -100,7 +100,10 @@ async function fixture() {
     { id: "night", startedAt: new Date().toISOString(), planned: 2, parked: 0 },
     ids.map(batch).reverse(),
   );
-  db.put(`dispatch:${ids[0]}`, "Careful with /Users/someone/dev and x@example.org");
+  db.put(
+    `dispatch:${ids[0]}`,
+    "Careful with /Users/someone/dev and x@example.org, /home/name/src and first.last+tag@sub.example.org",
+  );
   db.put(`review:${ids[0]}:1`, { feedback: "Use int" });
   db.close();
   const journal = fileJournal(join(root, "runs/night"));
@@ -137,6 +140,30 @@ it("rejects incomplete commands and never treats recorder-only flags as start op
   await expect(main(["record", "--shift", "night"])).rejects.toThrow(/Expected record/);
   await expect(main(["start", "--target", "pkg"])).rejects.toThrow(/Unknown option/);
 });
+it("validates a 200000-character line in under 100 ms and still rejects personal data", () => {
+  const root = mkdtempSync(join(tmpdir(), "recording-"));
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+  const file = join(root, "recording.json"),
+    data = readRecording("shifts/judge/recording.json");
+  const line = "x".repeat(200_000);
+  writeJson(file, { ...data, shift: line });
+  const start = performance.now();
+  const parsed = readRecording(file);
+  const elapsed = performance.now() - start;
+  expect(parsed.shift).toBe(line);
+  expect(elapsed).toBeLessThan(100);
+  for (const value of [
+    "/Users/person/src",
+    "/home/person/src",
+    "a@b",
+    "first.last+tag@sub.example.org",
+    `${line}@example.org`,
+  ]) {
+    writeJson(file, { ...data, shift: value });
+    expect(() => readRecording(file)).toThrow(/Personal/);
+  }
+});
+
 it("can read a frozen bare archive, including a no-edit attempt, but cannot export back into it", async () => {
   const f = await fixture();
   await git(f.dir, "clone", "--bare", f.repo, "repo.git");
@@ -186,7 +213,9 @@ it("captures in journal order, tries retries on fresh bases, validates and leave
   expect(data.batches.map((b) => b.batchId)).toEqual(f.ids);
   expect(data.baseSha).toBe(f.base);
   expect(data.batches[0]?.attempts[0]?.review).toEqual({ feedback: "Use int" });
-  expect(data.batches[0]?.brief).toContain("Careful");
+  expect(data.batches[0]?.brief).toBe(
+    "Careful with [redacted]/dev and [redacted], [redacted]/src and [redacted]",
+  );
   expect(JSON.stringify(data)).not.toMatch(/someone|\w@\w|\.local/);
   await git(f.root, "clone", join(f.out, "base.bundle"), "copy");
   const copy = join(f.root, "copy");

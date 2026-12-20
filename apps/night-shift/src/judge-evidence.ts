@@ -1,5 +1,5 @@
-import { existsSync, readdirSync, rmSync } from "node:fs";
-import { basename, join } from "node:path";
+import { existsSync, lstatSync, mkdirSync, readdirSync, rmSync } from "node:fs";
+import { basename, join, resolve } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { git, type Recording, readJson, writeJson } from "@night-typist/adapters";
 import type { Observer } from "./crew.ts";
@@ -8,6 +8,24 @@ import { stopRecorded } from "./replay.ts";
 
 function files(dir: string) {
   return existsSync(dir) ? readdirSync(dir) : [];
+}
+// Setup and worker processes need scratch space before the first checkpoint
+// and across a fresh replay. It never contains shift evidence.
+const scratch = ".tmp";
+export function judgeTemp(root: string) {
+  let dir = resolve(root);
+  for (const name of [".local", "judge", scratch]) {
+    dir = join(dir, name);
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const info = lstatSync(dir);
+    const forbidden = name === scratch ? 0o077 : 0o022;
+    if (!info.isDirectory() || info.uid !== process.getuid?.() || info.mode & forbidden)
+      throw new Error("Expected a private judge temporary directory");
+  }
+  return dir;
+}
+function stateFiles(dir: string) {
+  return files(dir).filter((name) => name !== scratch);
 }
 function starts(state: string) {
   const dir = join(state, "typist-runs");
@@ -71,7 +89,7 @@ async function clear(dir: string, output: string, previous: Progress) {
   for (const name of files(join(state, "trees"))) {
     await stopRecorded(state, join(state, "trees", name), stopped);
   }
-  for (const name of files(dir))
+  for (const name of stateFiles(dir))
     if (name !== "shift.lock" && name !== "plug.json")
       rmSync(join(dir, name), { recursive: true, force: true });
   rmSync(output, { recursive: true, force: true });
@@ -95,7 +113,10 @@ export async function track(dir: string, output: string, recording: Recording, f
     target = recording.target.name,
     state = join(dir, target);
   const previous = existsSync(file) ? readJson<Progress>(file) : null;
-  if (!previous && files(dir).some((f) => !f.startsWith("shift.lock") && f !== "plug.json.tmp"))
+  if (
+    !previous &&
+    stateFiles(dir).some((f) => !f.startsWith("shift.lock") && f !== "plug.json.tmp")
+  )
     throw new Error("Not a judge shift; refusing to overwrite it");
   const reset = fresh || previous?.done;
   if (previous && reset) await clear(dir, output, previous);

@@ -75,11 +75,17 @@ const recording = z
     "Duplicate batch",
   );
 export type Recording = z.infer<typeof recording>;
-const personal = /(?:\/Users|\/home)\/[^\s/]+|[\w.+-]+@[\w.-]+/g;
+// Consume each possible mail name once, even when no @ follows it.
+const token = /\/(?:Users|home)\/[^\s/]+|[\w.+-]+(?:@[\w.-]+)?/g;
+function redact(text: string) {
+  return text.replaceAll(token, (part) =>
+    part.startsWith("/") || part.includes("@") ? "[redacted]" : part,
+  );
+}
 function validate(value: unknown) {
   const parsed = recording.parse(value);
-  if (JSON.stringify(parsed).match(personal))
-    throw new Error("Personal data in recording; choose another patch");
+  const json = JSON.stringify(parsed);
+  if (redact(json) !== json) throw new Error("Personal data in recording; choose another patch");
   return parsed;
 }
 export function readRecording(file: string) {
@@ -119,7 +125,7 @@ function source({ root, id, name, ids, config }: Options) {
     !existsSync(join(state, "state.sqlite"));
   const { events, torn } = readJournal(snapshot ? state : join(root, "runs", id));
   const end = events.at(-1);
-  if (torn || !end || end.step !== (snapshot ? "record" : "summary"))
+  if (torn || end?.step !== (snapshot ? "record" : "summary"))
     throw new Error("Expected a finished shift");
   const plan = events.find((e) => e.step === "plan_shift" && e.evidence.target === name);
   const shift = plan?.evidence.shiftId ?? id;
@@ -160,9 +166,7 @@ function readState(dir: string, tmp: string) {
 function answer(db: DatabaseSync, key: string) {
   const row = db.prepare("SELECT data FROM meta WHERE key=?").get(key);
   if (!row) return null;
-  return JSON.parse(String(row.data), (_, v) =>
-    typeof v === "string" ? v.replaceAll(personal, "[redacted]") : v,
-  );
+  return JSON.parse(String(row.data), (_, v) => (typeof v === "string" ? redact(v) : v));
 }
 async function capture(db: DatabaseSync, repo: string, batchId: string) {
   const row = db.prepare("SELECT data FROM batches WHERE id=?").get(batchId);
