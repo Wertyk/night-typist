@@ -1,0 +1,160 @@
+import { mkdtempSync, rmSync, statfsSync } from "node:fs";
+import { join } from "node:path";
+import { z } from "zod";
+import type { Target } from "./config.ts";
+import { Misconfiguration, requestJson } from "./failures.ts";
+import { remoteGit } from "./git-workbench/index.ts";
+import { githubForge } from "./github-forge/index.ts";
+import { command } from "./process.ts";
+import { witnessCli } from "./witness-cli/index.ts";
+
+function requireCheck(ok: unknown, reason: string) {
+  if (!ok) throw new Misconfiguration(reason);
+}
+export function prerequisites(
+  root: string,
+  model: string,
+  system: { platform?: string; freeBytes?: number },
+) {
+  const token = process.env.GITHUB_TOKEN ?? "";
+  const github = (path: string) =>
+    requestJson("GitHub", `https://api.github.com/${path}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+  return {
+    async token() {
+      requireCheck(token, "Set GITHUB_TOKEN.");
+      const user = z.object({ login: z.string() }).parse(await github("user"));
+      return user.login;
+    },
+    async rights({ fork }: Target) {
+      const repo = z
+        .object({
+          permissions: z.object({ push: z.boolean(), pull: z.boolean() }),
+          archived: z.boolean().optional(),
+          allow_squash_merge: z.boolean().optional(),
+        })
+        .parse(await github(`repos/${fork}`));
+      requireCheck(
+        repo.permissions.push &&
+          repo.permissions.pull &&
+          !repo.archived &&
+          repo.allow_squash_merge !== false,
+        "Need read and push access and squash merges enabled.",
+      );
+      return fork;
+    },
+    base(t: Target) {
+      return githubForge({ ...t, repo: root, token }).headOfBaseBranch();
+    },
+    async ollama() {
+      const url = `${process.env.OLLAMA_HOST || "http://localhost:11434"}/api/chat`;
+      const result = await requestJson("Ollama", url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model,
+          stream: false,
+          think: false,
+          messages: [{ role: "user", content: "Say OK" }],
+          options: { num_predict: 8 },
+        }),
+      });
+      requireCheck(
+        z.object({ message: z.object({ content: z.string().trim().min(1) }) }).safeParse(result)
+          .success,
+        "No reply from the night model.",
+      );
+      return model;
+    },
+    async tirion() {
+      const version = await command("tirion", ["--version"], root);
+      requireCheck(
+        version.code === 0 && version.stdout.trim(),
+        "Tirion is missing or could not start.",
+      );
+      return version.stdout.trim();
+    },
+    async disk() {
+      const fs = statfsSync(root);
+      const bytes = system.freeBytes ?? fs.bavail * fs.bsize;
+      requireCheck(bytes >= 1024 ** 3, "Need at least 1 GiB free.");
+      return `${Math.floor(bytes / 1024 ** 3)} GiB free`;
+    },
+    async power() {
+      if ((system.platform ?? process.platform) !== "darwin") return "not a Mac";
+      const power = await command("pmset", ["-g", "batt"], root);
+      requireCheck(
+        power.code === 0 && power.stdout.includes("AC Power"),
+        "Connect the Mac to mains power.",
+      );
+      return "AC Power";
+    },
+    async witness(target: Target, sha: string) {
+      const temp = mkdtempSync(join(root, "doctor-"));
+      const repo = join(temp, "repo");
+      try {
+        await remoteGit(
+          temp,
+          token,
+          "clone",
+          "--depth",
+          "1",
+          "--branch",
+          target.base,
+          "--",
+          `https://github.com/${target.fork}.git`,
+          repo,
+        );
+        const survey = await witnessCli({ ...target, repo }).survey();
+        requireCheck(
+          survey.sha === sha && survey.files.length,
+          "Survey did not match the base commit.",
+        );
+        return `${survey.files.length} files at ${sha}`;
+      } finally {
+        rmSync(temp, { recursive: true, force: true });
+      }
+    },
+  };
+}
+export function projectChecks({ project, base }: Target) {
+  const get = (path: string, params: Record<string, string>) =>
+    requestJson("SonarQube", `https://sonarcloud.io/api/${path}?${new URLSearchParams(params)}`);
+  return {
+    async project() {
+      const data = await get("components/show", { component: project });
+      requireCheck(
+        z.object({ component: z.object({ key: z.literal(project) }) }).safeParse(data).success,
+        "Project not found.",
+      );
+      return project;
+    },
+    async profile() {
+      const data = await get("qualityprofiles/search", { project, language: "py" });
+      const profile = z
+        .object({
+          profiles: z.array(
+            z.object({
+              language: z.string(),
+              name: z.string(),
+              activeRuleCount: z.number().optional(),
+            }),
+          ),
+        })
+        .parse(data)
+        .profiles.find((p) => p.language === "py" && p.activeRuleCount !== 0);
+      if (!profile) throw new Misconfiguration("No active Python quality profile.");
+      return profile.name;
+    },
+    async analysed(sha: string) {
+      const data = await get("project_analyses/search", { project, branch: base, ps: "1" });
+      requireCheck(
+        z.object({ analyses: z.array(z.object({ revision: z.string().optional() })) }).parse(data)
+          .analyses[0]?.revision === sha,
+        "Latest analysis is not the base commit.",
+      );
+      return sha;
+    },
+  };
+}

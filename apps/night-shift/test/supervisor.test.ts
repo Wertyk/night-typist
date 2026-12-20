@@ -4,6 +4,46 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { expect, it, onTestFinished } from "vitest";
 
+it.each([0, 1, 2])("does not restart a deliberate exit %i", (status) => {
+  const dir = mkdtempSync(join(tmpdir(), "stop-"));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, "node"), `#!/bin/bash\necho once >> starts\nexit ${status}`, {
+    mode: 0o755,
+  });
+  for (const tool of ["caffeinate", "sleep"])
+    writeFileSync(join(dir, tool), "#!/bin/bash\nexit 0", { mode: 0o755 });
+  const result = spawnSync("/bin/bash", [resolve("bin/shift.sh"), "config"], {
+    cwd: dir,
+    env: { PATH: `${dir}:/bin:/usr/bin` },
+  });
+  expect(result.status).toBe(status);
+  expect(readFileSync(join(dir, "starts"), "utf8")).toBe("once\n");
+});
+it.each(["provided", ""])(
+  "resumes by id with only the token from the environment or .env (%s)",
+  (token) => {
+    const dir = mkdtempSync(join(tmpdir(), "continue-"));
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+    writeFileSync(join(dir, ".env"), `OTHER=$(exit 42)\nexport GITHUB_TOKEN="from-file"\n`);
+    writeFileSync(
+      join(dir, "node"),
+      `#!/bin/bash\n[[ "$GITHUB_TOKEN" = "${token || "from-file"}" ]] || exit 2\necho "$*"`,
+      { mode: 0o755 },
+    );
+    writeFileSync(join(dir, "caffeinate"), '#!/bin/bash\n[[ -z "$GITHUB_TOKEN" ]] || echo leaked', {
+      mode: 0o755,
+    });
+    const result = spawnSync("/bin/bash", [resolve("bin/shift.sh"), "settings", "yesterday"], {
+      cwd: dir,
+      env: { PATH: `${dir}:/bin:/usr/bin`, ...(token ? { GITHUB_TOKEN: token } : {}) },
+      encoding: "utf8",
+    });
+    expect(result.status).toBe(0);
+    expect(result.stdout.trim()).toBe(
+      "apps/night-shift/src/cli.ts start --config settings --shift yesterday",
+    );
+  },
+);
 it("keeps one shift id and logs crashes including the final one after fifty restarts", () => {
   const dir = mkdtempSync(join(tmpdir(), "restart-"));
   onTestFinished(() => rmSync(dir, { recursive: true, force: true }));

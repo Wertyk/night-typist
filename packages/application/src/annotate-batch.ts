@@ -84,6 +84,7 @@ async function typeFile(
       annotation: { kind: "annotated", worktree: previous.worktree },
       headSha: previous.commit.headSha,
       tokensUsed: previous.commit.tokensUsed,
+      ...(previous.commit.omissions ? { omissions: previous.commit.omissions } : {}),
     };
   }
   if (previous) {
@@ -112,12 +113,13 @@ async function typeFile(
   }
 
   // Only the file change, not the Typist's status, is evidence of success.
-  const commit = await workbench.commit(worktree, file, tokensUsed);
+  const commit = await workbench.commit(worktree, file, tokensUsed, typed.omissions);
   if (commit.changed)
     return {
       ...attempt,
       tokensUsed,
       headSha: commit.headSha,
+      ...(typed.omissions ? { omissions: typed.omissions } : {}),
       annotation: { kind: "annotated", worktree },
     };
   await workbench.cleanup(worktree);

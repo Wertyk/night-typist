@@ -1,15 +1,17 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, onTestFinished, vi } from "vitest";
 import {
   git,
   gitWorkbench,
+  Misconfiguration,
+  Outage,
   parseResult,
   pidFile,
-  prepareWitness,
   processInspectionEnv,
   tirionTypist,
+  Unexpected,
   witnessCli,
 } from "../src/index.ts";
 import * as processAdapter from "../src/process.ts";
@@ -29,46 +31,48 @@ async function commit(dir: string) {
   return git(dir, "rev-parse", "HEAD");
 }
 const failure = { code: 2, stdout: "", stderr: "missing" };
-it("exports an immutable verifier only once; handles a shallow checkout and an invalid export", async () => {
+it("distinguishes git network failures, auth and stale leases; missing Tirion cannot be retried", async () => {
   const dir = temp();
-  const project = join(dir, "source");
-  mkdirSync(project);
-  await git(project, "init", "-b", "main");
-  writeFileSync(
-    join(project, "pyproject.toml"),
-    '[project.scripts]\nwitness = "witness.cli:main"\n',
-  );
-  await commit(project);
-  // Make the test independent of a particular fetch depth and remote branches.
-  const command = processAdapter.command;
   const run = vi.spyOn(processAdapter, "command");
-  run.mockResolvedValueOnce(failure);
-  await expect(prepareWitness(dir, "witness")).rejects.toThrow("history");
-  run.mockResolvedValueOnce({ ...failure, code: 0 }).mockResolvedValueOnce(failure);
-  await expect(prepareWitness(dir, "witness")).rejects.toThrow("Cannot prepare");
-  run.mockImplementationOnce((program, args) => {
-    expect(args[2]).toMatch(/^[a-f0-9]{40}:witness$/);
-    return command(program, [...args.slice(0, 2), "HEAD"], project);
-  });
-  const path = await prepareWitness(dir, "witness");
-  expect(existsSync(join(path, "pyproject.toml"))).toBe(true);
-  expect(await prepareWitness(dir, "witness")).toBe(path);
-  expect(run).toHaveBeenCalledTimes(5);
+  for (const op of ["clone", "fetch", "push"]) {
+    for (const stderr of [
+      "Could not resolve host: example",
+      "Failed to connect",
+      "The requested URL returned error: 502",
+      "RPC failed; curl 56 Connection reset by peer",
+    ]) {
+      run.mockResolvedValueOnce({ ...failure, stderr });
+      await expect(git(dir, op)).rejects.toBeInstanceOf(Outage);
+    }
+  }
+  run
+    .mockResolvedValueOnce({ ...failure, stderr: "Authentication failed" })
+    .mockResolvedValueOnce({ ...failure, stderr: "stale info" });
+  await expect(git(dir, "fetch")).rejects.toBeInstanceOf(Misconfiguration);
+  await expect(git(dir, "push")).rejects.toBeInstanceOf(Unexpected);
+  expect(() => parseResult(127, "", "tirion: not found")).toThrow(Misconfiguration);
+  expect(() => parseResult(1, '{"error":"HTTP 401 Unauthorized"}', "")).toThrow(Misconfiguration);
+  for (const stderr of [
+    "HTTP 502 Bad Gateway",
+    "connection lost",
+    "ECONNREFUSED",
+    "getaddrinfo ENOTFOUND",
+  ])
+    expect(() => parseResult(1, "", stderr)).toThrow(Outage);
 });
-it("uses the AST bridge only on the legacy unknown-subcommand error, never on a crashed survey", async () => {
+it("runs only the installed survey command even if the subcommand is missing", async () => {
   const dir = temp();
   const cli = witnessCli({ repo: dir, tests: "tests", minPython: "3.7", files: "*.py" });
   const run = vi
     .spyOn(processAdapter, "command")
     .mockResolvedValueOnce({ ...failure, stderr: "invalid choice: 'survey'" })
-    .mockResolvedValueOnce({ code: 0, stdout: "commit", stderr: "" })
-    .mockResolvedValueOnce({
-      code: 0,
-      stdout: JSON.stringify({ schema_version: 1, files: [], sha: "commit" }),
-      stderr: "",
-    });
-  expect(await cli.survey()).toEqual({ sha: "commit", files: [] });
-  expect(run.mock.calls[2]?.[1]).toContain("-I");
+    .mockResolvedValue(failure);
+  await expect(cli.survey()).rejects.toThrow("witness_error");
+  expect(run).toHaveBeenCalledTimes(2);
+  for (const [command, args] of run.mock.calls) {
+    expect(command).toBe("uv");
+    expect(args).toContain("survey");
+  }
   run.mockClear().mockResolvedValue(failure);
   await expect(cli.survey()).rejects.toThrow("witness_error");
   expect(run).toHaveBeenCalledTimes(2);
@@ -84,6 +88,10 @@ it("fetches a moved base, and recovers a partial checkout or a drain before comm
   writeFileSync(join(origin, "x"), "moved");
   const base = await commit(origin);
   const batch = { batchId: "sample-abcd1234", file: "x", functions: [] };
+  const unclaimed = await bench.create(base, batch, 1);
+  await bench.cleanup(unclaimed);
+  expect(await bench.refresh()).toBe(base);
+  expect(await git(bench.repo, "rev-parse", "HEAD")).toBe(base);
   const first = await bench.create(base, batch, 1);
   expect(await git(first.path, "rev-parse", "HEAD")).toBe(base);
   await bench.restore();
@@ -96,6 +104,8 @@ it("fetches a moved base, and recovers a partial checkout or a drain before comm
     worktree: next,
     commit: null,
   });
+  await bench.suspend();
+  expect(bench.entries()).toHaveLength(0);
   await bench.cleanupAll();
 });
 it("fails closed for malformed PIDs and tolerates a process exiting between inspection and SIGTERM", async () => {

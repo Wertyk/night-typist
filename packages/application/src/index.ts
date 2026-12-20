@@ -15,7 +15,7 @@ export { onceOnly } from "./once-only.ts";
 export type { ParkBatchDeps, ParkBatchValue } from "./park-batch.ts";
 export { parkBatch } from "./park-batch.ts";
 export type { PlanShiftDeps, PlanShiftOptions, PlanShiftValue } from "./plan-shift.ts";
-export { planShift } from "./plan-shift.ts";
+export { planShift, refreshPlan } from "./plan-shift.ts";
 export type {
   Annotation,
   AttemptRecord,

@@ -158,6 +158,7 @@ export class FakeForge implements Forge {
     branchName: string,
     baseSha: string,
     headSha: string,
+    _description: Parameters<Forge["openPullRequest"]>[3],
   ): Promise<PullRequest> {
     const pr: PullRequest = {
       url: `https://forge.example/pr/${this.prCounter}`,

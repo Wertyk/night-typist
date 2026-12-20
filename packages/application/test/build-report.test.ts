@@ -67,6 +67,7 @@ describe("buildReport", () => {
       parked: 0,
       attempts: 1,
       tokensUsed: 45,
+      typed: 1,
     });
     expect(report.merged[0]?.evidence).toMatchObject({
       pullRequest: "https://forge.example/pr/1",
@@ -75,6 +76,35 @@ describe("buildReport", () => {
     });
   });
 
+  it("counts only requested, actually annotated functions and lists omissions", async () => {
+    const store = new FakeBatchStore();
+    const b = batch("merged", "mod");
+    const a = b.attempts[0];
+    if (!a?.certificate) throw new Error();
+    const fn = { qualname: "C.g", line: 8, annotated: false, complexity: 2 };
+    store.seed({
+      ...b,
+      functions: [...b.functions, fn, { ...fn, qualname: "missing" }],
+      attempts: [
+        {
+          ...a,
+          omissions: { "C.g": "would require changing code" },
+          certificate: {
+            ...a.certificate,
+            functions: [
+              ...a.certificate.functions,
+              { ...fn, witnessed: true },
+              { ...fn, qualname: "old", annotated: true, witnessed: true },
+            ],
+          },
+        },
+      ],
+    });
+    const report = await buildReport({ store, journal: new FakeJournal() });
+    expect(report.numbers.typed).toBe(1);
+    for (const term of ["Functions typed: 1", "C.g", "missing", "would require changing code"])
+      expect(renderReport(report)).toContain(term);
+  });
   it("is honest about a night with no merges", async () => {
     const store = new FakeBatchStore();
     store.seed(batch("rejected", "mod-aaa11111"));

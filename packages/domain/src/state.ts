@@ -1,4 +1,5 @@
 export type BatchState =
+  | "already_done"
   | "planned"
   | "claimed"
   | "annotated"
@@ -10,7 +11,8 @@ export type BatchState =
 
 // A retry starts a new attempt on the same batch. Rejected work is never published.
 const successors: Record<BatchState, readonly BatchState[]> = {
-  planned: ["claimed", "parked"],
+  planned: ["claimed", "parked", "already_done"],
+  already_done: [],
   claimed: ["annotated", "rejected", "parked"],
   annotated: ["certified", "rejected", "parked"],
   certified: ["published", "parked"],

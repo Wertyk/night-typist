@@ -1,20 +1,22 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  checkWitness,
   fileJournal,
   githubForge,
   gitWorkbench,
-  prepareWitness,
-  type readTarget,
+  Misconfiguration,
   sonarGate,
   type sqliteState,
   stopTypist,
+  type Target,
   tirionTypist,
   witnessCli,
 } from "@night-typist/adapters";
 import type { Journal, JournalEvent, StoredBatch } from "@night-typist/application";
 import { hash, localServices, prepareLocal } from "./local.ts";
-export type Config = ReturnType<typeof readTarget>;
+import { retryOutages } from "./outages.ts";
+export type Config = Target;
 export type ShiftOptions = {
   id: string;
   state: string;
@@ -24,12 +26,15 @@ export type ShiftOptions = {
   hours: number;
   limit: number;
   signal: AbortSignal;
+  journal?: Journal;
+  deadline?: number;
 };
 export type Crew = Awaited<ReturnType<typeof createCrew>>;
 export type Store = ReturnType<typeof sqliteState>;
-function faults({ local, state }: ShiftOptions) {
-  const point = local ? process.env.NIGHT_TYPIST_CRASH_AT : undefined;
-  const marker = join(state, `crashed-${hash(point ?? "")}`);
+function faults({ local, state, config }: ShiftOptions) {
+  const raw = local ? process.env.NIGHT_TYPIST_CRASH_AT : undefined;
+  const point = raw?.startsWith(`${config.name}/`) ? raw.slice(config.name.length + 1) : raw;
+  const marker = join(state, "..", `crashed-${hash(raw ?? "")}`);
   const armed = (name: string) => name === point && !existsSync(marker);
   function inject(name: string) {
     if (!armed(name)) return;
@@ -43,7 +48,7 @@ function services(config: Config, repo: string, token: string) {
   return {
     witness,
     surveyor: witness,
-    qualityGate: sonarGate(config.project, config.base),
+    qualityGate: sonarGate(config.project, config.base, undefined, undefined, true),
     forge: githubForge({ ...config, repo, token }),
   };
 }
@@ -73,7 +78,7 @@ export async function createCrew(options: ShiftOptions, store: Store) {
   const { local, state, output, config } = options;
   const { armed, inject } = faults(options);
   const token = local ? "" : process.env.GITHUB_TOKEN;
-  if (!local && !token) throw new Error("GITHUB_TOKEN is required for a live shift");
+  if (!local && !token) throw new Misconfiguration("GITHUB_TOKEN is required for a live shift");
   const identity = hash(JSON.stringify({ config, local }));
   const saved = store.get<string>("target");
   if (saved && saved !== identity)
@@ -82,20 +87,32 @@ export async function createCrew(options: ShiftOptions, store: Store) {
   const remote = local
     ? await prepareLocal(state, config.base, config.recordings)
     : `https://github.com/${config.fork}.git`;
-  const workbench = await gitWorkbench(state, remote, config.base, config.email, token);
+  const journal: Journal = options.journal ?? fileJournal(output);
+  const end =
+    options.deadline ??
+    Date.parse((await store.loadPlan(options.id))?.startedAt ?? new Date().toISOString()) +
+      options.hours * 3600000;
+  const retry = retryOutages(
+    journal,
+    options.signal,
+    () => end,
+    local ? async () => {} : undefined,
+  );
+  const workbench = await retry("clone", () =>
+    gitWorkbench(state, remote, config.base, config.email, token),
+  );
   for (const { worktree } of workbench.entries()) await stopTypist(state, worktree);
   await workbench.restore();
   const external = local
     ? localServices(state, config.base, workbench, inject, armed)
     : {
         ...services(
-          { ...config, witnessProject: await prepareWitness(state, config.witnessProject) },
+          { ...config, witnessProject: checkWitness(config.witnessProject) },
           workbench.repo,
           token ?? "",
         ),
-        typist: tirionTypist(state),
+        typist: tirionTypist(state, config),
       };
-  const journal: Journal = fileJournal(output);
   mkdirSync(join(output, "certificates"), { recursive: true });
   return {
     ...options,
@@ -104,7 +121,11 @@ export async function createCrew(options: ShiftOptions, store: Store) {
     store,
     ledger: store,
     journal,
+    retry,
+    end,
     inject,
+    failAgent: (step: string) =>
+      ["before", "during", "after"].some((p) => armed(`${step}_fallback:${p}`)),
     hasher: { hash },
     clock: { now: () => new Date().toISOString() },
   };

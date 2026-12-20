@@ -16,7 +16,7 @@ node apps/night-shift/src/cli.ts report --shift rehearsal
 This needs neither credentials nor a network. The Omega workflow runs against a private bare
 Git remote, scripted agents, and the edits and verdicts in `shifts/recorded.json`. Expect two
 merges and two hand-offs in seven attempts, including one availability pause. Inspect
-`runs/rehearsal/` for the public evidence and `.local/rehearsal/effects.json` for the counts.
+`runs/rehearsal/` for the public evidence and `.local/rehearsal/boltons/effects.json` for the counts.
 A config can supply another `recordings` path. Each shift copies its answers once.
 
 For example, set `NIGHT_TYPIST_CRASH_AT=merge:during` on a **new** local shift. The process
@@ -31,6 +31,7 @@ checks its SQLite receipts and reconciles missing ones with Git and the forge be
 ## Run a live shift
 
 ```bash
+node apps/night-shift/src/cli.ts doctor --config shifts/night-1.json
 node apps/night-shift/src/cli.ts start --config shifts/boltons.json --hours 7 --max-batches 1 --shift trial
 ```
 
@@ -39,16 +40,22 @@ and a trusted fork: the verifier runs repository tests. Supply `GITHUB_TOKEN` wi
 pull-request access to the fork. Configure PR analysis on SonarQube Cloud, protect the base
 branch against concurrent updates, and have Git, uv, Tirion and Ollama available. The supervisor
 uses `config/typist.toml`. The default Witness project is `witness`; override `witnessProject` in
-the shift config to use another checkout. On the scaffold branch the adapter instead exports the
-pinned `build/02-witness` tree from local Git history into private state. A shallow clone without
-that commit needs a complete verifier project. The certify-only version gets a survey bridge
-using its AST helpers; certification always goes through the real CLI.
+the shift config to use another checkout. The installed Witness must support `survey` and, for
+non-root layouts, `--python-path`. The Typist's `./.typist/check` uses `preview` when available,
+otherwise it checks a disposable commit. Live starts run `doctor` first. It checks read-only
+fork permissions, the Python profile and base revision, a base survey, model and machine readiness
+(including at least 1 GiB free). It never pushes a probe change.
+
+`shifts/night-1.json` lists five targets in order. Each has a separate clone, ledger and checkpoint
+under `.local/<shift>/<name>/`. The journal, report, deadline and token budget are shared. A
+misconfigured library is reported and skipped. A global setup failure or no usable library exits
+with 2, five consecutive unexpected failures with 1. Network outages retry without parking work.
 
 A shift id defaults to the UTC start date. Reuse it with the same configuration to resume;
-use a new id for a fresh plan. `--hours` is measured from the first plan, `--max-batches` caps
+use a new id for a fresh plan. `--hours` is measured from the first start, `--max-batches` caps
 one invocation, and `tokenBudget` is optional in the config. SIGINT and SIGTERM drain the
-current step. On macOS `bin/shift.sh shifts/boltons.json` keeps the machine awake and restarts
-crashed processes with the original id. Do not remove private state while a shift is active.
+current step. On macOS `bin/shift.sh shifts/boltons.json [shift-id]` keeps the machine awake and
+restarts only crashes, with the original id. It reads `GITHUB_TOKEN` from `.env` if not set. Do not remove private state while a shift is active.
 
 ## How this is built
 

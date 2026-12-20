@@ -2,6 +2,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import type { GateCheck, QualityGate } from "@night-typist/application";
 import type { Issue } from "@night-typist/domain";
 import { z } from "zod";
+import { Outage, outagePause, requestJson, Unexpected } from "../failures.ts";
 
 const page = z.object({
   paging: z.object({ total: z.number() }),
@@ -20,29 +21,29 @@ const pulls = z.object({
   ),
 });
 const gate = z.object({ projectStatus: z.object({ status: z.string() }) });
-class HttpError extends Error {}
+
 class Deadline extends Error {}
 export function sonarGate(
   project: string,
   branch: string,
   api = "https://sonarcloud.io/api",
   sleep: (ms: number) => Promise<void> = wait,
+  retryInShift = false,
 ): QualityGate {
   async function get(path: string, params: Record<string, string>, end: number) {
     const url = `${api}/${path}?${new URLSearchParams(params)}`;
-    let delay = 5000;
-    while (Date.now() < end) {
+    const request = () =>
+      requestJson(`SonarQube ${path}`, url, {
+        signal: AbortSignal.timeout(Math.max(1, Math.min(30000, end - Date.now()))),
+      });
+    if (retryInShift) return request(); // The shift repeats the whole step, including the head check.
+    for (let i = 0; Date.now() < end; i++) {
       try {
-        const response = await fetch(url, {
-          signal: AbortSignal.timeout(Math.max(1, Math.min(30000, end - Date.now()))),
-        });
-        if (response.ok) return await response.json();
-        if (response.status !== 429) throw new HttpError(`SonarQube ${path}: ${response.status}`);
+        return await request();
       } catch (error) {
-        if (error instanceof HttpError || error instanceof SyntaxError) throw error;
+        if (!(error instanceof Outage) || end === Infinity) throw error;
+        await sleep(Math.min(outagePause(i, error), Math.max(0, end - Date.now())));
       }
-      await sleep(Math.min(delay, Math.max(0, end - Date.now())));
-      delay = Math.min(60000, delay * 2);
     }
     throw new Deadline();
   }
@@ -60,7 +61,7 @@ export function sonarGate(
         all.push(line === undefined ? { rule, file, message } : { rule, file, message, line });
       }
       if (all.length >= result.paging.total) return all;
-      if (!result.issues.length) throw new Error("Incomplete issue page");
+      if (!result.issues.length) throw new Unexpected("Incomplete issue page");
     }
   }
   async function analysed(pullRequest: string, sha: string, end: number) {
@@ -68,8 +69,7 @@ export function sonarGate(
     return data.pullRequests.some((pr) => pr.key === pullRequest && pr.commit?.sha === sha);
   }
   return {
-    baselineIssues: (file) =>
-      issues({ componentKeys: `${project}:${file}`, branch }, Date.now() + 120000),
+    baselineIssues: (file) => issues({ componentKeys: `${project}:${file}`, branch }, Infinity),
     async gate(pr, headSha, timeoutMs): Promise<GateCheck> {
       const end = Date.now() + timeoutMs,
         pullRequest = String(pr.number);

@@ -25,11 +25,16 @@ export async function command(
     });
     return { code: 0, stdout, stderr };
   } catch (err) {
-    const error = err as { code?: number | string; stdout: string; stderr: string };
+    const error = err as {
+      code?: number | string;
+      stdout: string;
+      stderr: string;
+      killed?: boolean;
+    };
     return {
       code: typeof error.code === "number" ? error.code : 2,
       stdout: error.stdout ?? "",
-      stderr: error.stderr ?? "",
+      stderr: error.killed ? "timeout" : (error.stderr ?? ""),
     };
   }
 }

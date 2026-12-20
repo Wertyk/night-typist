@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
-import { basename, join, resolve } from "node:path";
+import { basename, join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import {
   createShellSubagentProfile,
@@ -8,7 +8,9 @@ import {
 } from "@future-agi/omega-core";
 import type { CodeTypist, TypistResult, Worktree } from "@night-typist/application";
 import { z } from "zod";
-import { childEnv, command } from "../process.ts";
+import { Misconfiguration, Outage } from "../failures.ts";
+import { command } from "../process.ts";
+import { type RoomOptions, room, root } from "./room.ts";
 
 const tokens = z.object({
   input_tokens: z.number().nullish(),
@@ -19,6 +21,7 @@ const schema = z.object({
   incomplete: z.object({ reason: z.string().nullish() }).nullish(),
   outcome: z.object({ status: z.string(), reason: z.string().nullish() }).nullish(),
   error: z.string().nullish(),
+  final_text: z.string().nullish(),
   usage: tokens.nullish(),
   cost: tokens.nullish(),
   retry_after_ms: z.number().nonnegative().optional(),
@@ -31,6 +34,8 @@ function parse(text: string) {
   }
 }
 export function parseResult(code: number, stdout: string, stderr: string): TypistResult {
+  if (code === 127 || code === 126)
+    throw new Misconfiguration("Tirion is missing or not executable. Check PATH.");
   const result = parse(stdout);
   const usage = result?.usage ?? result?.cost;
   const tokensUsed =
@@ -40,6 +45,16 @@ export function parseResult(code: number, stdout: string, stderr: string): Typis
     result?.outcome?.reason ||
     result?.incomplete?.reason ||
     `Typist exited ${code}`;
+  const diagnostic = `${message} ${stderr}`;
+  if (code !== 75 && /http 40[13]/i.test(diagnostic))
+    throw new Misconfiguration("Typist provider denied access. Check the model settings.");
+  if (
+    code !== 75 &&
+    /connection (?:lost|refused|reset)|dns error|timed out|http (?:5\d\d|429)|fetch failed|ECONNREFUSED|ENOTFOUND|ETIMEDOUT/i.test(
+      diagnostic,
+    )
+  )
+    throw new Outage("Typist provider unavailable", result?.retry_after_ms);
   if (
     code === 75 ||
     /usage[ _-]?limit|rate[ _-]?limit|quota exceeded|connection lost|too many requests/i.test(
@@ -53,7 +68,18 @@ export function parseResult(code: number, stdout: string, stderr: string): Typis
   }
   const complete =
     code === 0 && ["complete", "completed", "success"].includes(result?.outcome?.status ?? "");
-  return { kind: complete ? "complete" : "incomplete", tokensUsed, message: message.slice(0, 500) };
+  const omissions = Object.fromEntries(
+    Array.from((result?.final_text ?? "").matchAll(/^OMITTED ([\w.]+): (.+)$/gm), (m) => [
+      m[1],
+      m[2]?.slice(0, 300),
+    ]),
+  );
+  return {
+    kind: complete ? "complete" : "incomplete",
+    tokensUsed,
+    message: message.slice(0, 500),
+    ...(Object.keys(omissions).length ? { omissions } : {}),
+  };
 }
 export function pidFile(state: string, tree: Worktree) {
   const dir = join(state, "pids");
@@ -94,13 +120,16 @@ export async function stopTypist(state: string, tree: Worktree) {
     rmSync(file, { force: true });
   }
 }
-const root = resolve(import.meta.dirname, "../../../..");
-export function tirionTypist(state: string): CodeTypist {
+export function tirionTypist(
+  state: string,
+  options: RoomOptions = { minPython: "3.7", tests: ["tests"], pythonPath: [] },
+): CodeTypist {
   return {
     stop: (tree) => stopTypist(state, tree),
     async run(brief, tree) {
       const file = pidFile(state, tree);
-      const timeoutMs = 1_260_000;
+      const { hooks, env, home } = await room(state, tree.path, options);
+      const timeoutMs = 600000;
       const profile = createShellSubagentProfile({
         id: "typist",
         name: "Typist",
@@ -120,11 +149,13 @@ export function tirionTypist(state: string): CodeTypist {
           "--no-subagents",
           "--no-memory-auto-save",
           "--max-model-requests",
-          "60",
+          "40",
           "--timeout",
-          "1200",
+          "600",
+          "--hooks-config",
+          hooks,
         ],
-        env: { ...childEnv(), TIRION_SETTINGS_PATH: join(root, "config/typist.toml") },
+        env,
         timeoutMs,
       });
       const sandbox = new LocalSandbox({
@@ -148,6 +179,7 @@ export function tirionTypist(state: string): CodeTypist {
       } finally {
         supervisor.dispose();
         await stopTypist(state, tree);
+        rmSync(home, { recursive: true, force: true });
       }
     },
   };

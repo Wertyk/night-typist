@@ -2,8 +2,16 @@
 set -eu
 # Only the shift process needs the fork credentials, not the supervisor's helpers.
 export -n GITHUB_TOKEN
-config=${1:?usage: bin/shift.sh config}
-shift_id=$(date -u +%F)
+config=${1:?usage: bin/shift.sh config [shift-id]}
+shift_id=${2:-$(date -u +%F)}
+[[ $shift_id =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ ]] || { echo 'Invalid shift id' >&2; exit 2; }
+# Parse only this assignment. Never execute the contents of .env.
+if [[ -z ${GITHUB_TOKEN:-} && -f .env ]]; then
+  assignment="^[[:space:]]*(export[[:space:]]+)?GITHUB_TOKEN[[:space:]]*=[[:space:]]*['\"]?([^'\"[:space:]#]+)['\"]?[[:space:]]*(#.*)?$"
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    if [[ $line =~ $assignment ]]; then GITHUB_TOKEN=${BASH_REMATCH[2]}; break; fi
+  done < .env
+fi
 mkdir -p "runs/$shift_id"
 caffeinate -dimsu -w "$$" &
 child=
@@ -13,6 +21,7 @@ for ((restarts=0; ; restarts++)); do
   child=$!
   if wait "$child"; then exit 0; else status=$?; fi
   child=
+  if ((status == 1 || status == 2)); then exit "$status"; fi
   printf '%s exit %d\n' "$(date -u +%FT%TZ)" "$status" >> "runs/$shift_id/crashes.log"
   if ((restarts >= 50)); then exit "$status"; fi
   sleep 5

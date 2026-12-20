@@ -11,6 +11,46 @@ export type PlanShiftDeps = {
   readonly hasher: Hasher;
 };
 
+// Keep stable plan ids, but never offer an already annotated signature or stale line.
+export async function refreshPlan(
+  deps: Pick<PlanShiftDeps, "store" | "surveyor">,
+  sha: string,
+  active: string,
+) {
+  const survey = await deps.surveyor.survey();
+  if (survey.sha !== sha) return failure("wrong_commit", "Survey is not for the current base");
+  const planned = (await deps.store.list()).filter((b) => b.state === "planned").slice(0, 4);
+  const available: StoredBatch[] = [];
+  for (const batch of planned) {
+    const file = survey.files.find((f) => f.path === batch.file);
+    const current = batch.functions.map((fn) =>
+      file?.functions.find((f) => f.qualname === fn.qualname),
+    );
+    if (!file || file.readsAnnotations || current.some((fn) => !fn)) {
+      if (batch.batchId === active)
+        await deps.store.save({
+          ...batch,
+          state: "parked",
+          note: file?.readsAnnotations ? "reads_annotations" : "function_missing",
+        });
+      continue;
+    }
+    const functions = current.flatMap((f) => (f && !f.annotated ? [f] : []));
+    if (!functions.length) {
+      if (batch.batchId === active)
+        await deps.store.save({
+          ...batch,
+          state: "already_done",
+          note: "Already annotated on base",
+        });
+      continue;
+    }
+    const updated = { ...batch, functions };
+    await deps.store.save(updated);
+    available.push(updated);
+  }
+  return success(available);
+}
 export type PlanShiftOptions = {
   readonly shiftId: string;
   readonly maxFunctions: number;

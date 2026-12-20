@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from "node:fs"
 import { basename, join } from "node:path";
 import type { AttemptRef, Workbench, Worktree } from "@night-typist/application";
 import type { Batch } from "@night-typist/domain";
+import { gitFailure } from "../failures.ts";
 import { readJson, writeJson } from "../journal/index.ts";
 import { command } from "../process.ts";
 
@@ -21,7 +22,7 @@ export async function remoteGit(cwd: string, token: string, ...args: string[]) {
     });
   }
   const result = await command("git", args, cwd, env);
-  if (result.code !== 0) throw new Error(`git ${args[0]} failed (${result.code})`);
+  if (result.code !== 0) throw gitFailure(args[0] ?? "", result.code, result.stderr);
   return result.stdout.trimEnd();
 }
 export function git(cwd: string, ...args: string[]) {
@@ -35,6 +36,7 @@ type Run = {
   baseSha: string;
   tokensUsed: number;
   suspended?: string;
+  omissions?: Readonly<Record<string, string>>;
 };
 export async function gitWorkbench(
   state: string,
@@ -76,6 +78,10 @@ export async function gitWorkbench(
   }
   async function suspend() {
     for (const run of entries()) {
+      if (!existsSync(join(run.worktree.path, ".git"))) {
+        await cleanup(run.worktree);
+        continue;
+      }
       const head = await git(run.worktree.path, "rev-parse", "HEAD");
       if (head === run.baseSha) {
         await cleanup(run.worktree);
@@ -102,7 +108,15 @@ export async function gitWorkbench(
     const headSha = await git(worktree.path, "rev-parse", "HEAD");
     if (headSha === baseSha) return { worktree, commit: null };
     await retain(run, headSha);
-    return { worktree, commit: { headSha, tokensUsed, changed: true } };
+    return {
+      worktree,
+      commit: {
+        headSha,
+        tokensUsed,
+        changed: true,
+        ...(run.omissions ? { omissions: run.omissions } : {}),
+      },
+    };
   }
   const bench = {
     cleanup,
@@ -115,7 +129,7 @@ export async function gitWorkbench(
       await git(repo, "worktree", "add", "--detach", worktree.path, baseSha);
       return worktree;
     },
-    async commit(tree, file, tokensUsed) {
+    async commit(tree, file, tokensUsed, omissions?) {
       const info = readJson<Run>(meta(tree));
       const { batch, attempt, baseSha } = info;
       // Stage the entire tree. A forbidden second file must reach certification.
@@ -123,7 +137,7 @@ export async function gitWorkbench(
       const index = await git(tree.path, "write-tree");
       if (index === (await git(repo, "rev-parse", `${baseSha}^{tree}`)))
         return { changed: false, headSha: baseSha, tokensUsed };
-      writeJson(meta(tree), { ...info, tokensUsed });
+      writeJson(meta(tree), { ...info, tokensUsed, omissions });
       const names = batch.functions.map((fn) => fn.qualname).join(", ");
       const message = `Annotate ${names} in ${file}\n\nBatch: ${batch.batchId}\nAttempt: ${attempt}`;
       await git(
@@ -147,6 +161,11 @@ export async function gitWorkbench(
     restore,
     repo,
     entries,
+    async refresh() {
+      await remoteGit(repo, token, "fetch", "origin", base);
+      await git(repo, "checkout", "--detach", "FETCH_HEAD");
+      return git(repo, "rev-parse", "HEAD");
+    },
     async diff(baseSha: string, headSha: string) {
       return git(repo, "diff", baseSha, headSha, "--");
     },

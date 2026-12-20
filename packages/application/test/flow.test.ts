@@ -11,6 +11,7 @@ import {
   parkBatch,
   planShift,
   publishBatch,
+  refreshPlan,
   witnessBatch,
 } from "../src/index.ts";
 import { fakeCrew, SHA } from "./fakes/index.ts";
@@ -43,6 +44,50 @@ async function planOneBatch(d: ReturnType<typeof deps>) {
   return { batchId: first.batchId, attempt: 1 };
 }
 
+describe("refreshing dispatcher facts", () => {
+  it.each(["missing", "reader", "stale", "partial"])(
+    "handles %s surveys without asking the dispatcher to act on stale data",
+    async (kind) => {
+      const d = deps();
+      const { batchId } = await planOneBatch(d);
+      const original = await d.store.load(batchId);
+      const file = survey().files[0];
+      if (!original || !file) throw new Error();
+      const other = { qualname: "g", line: 2, complexity: 4, annotated: false };
+      d.store.seed({ ...original, functions: [...original.functions, other] });
+      d.store.seed({ ...original, batchId: "missing", file: "gone.py" });
+      const files =
+        kind === "missing"
+          ? []
+          : [
+              {
+                ...file,
+                readsAnnotations: kind === "reader",
+                functions: [
+                  { ...other, line: 18 },
+                  ...file.functions.map((f) => ({ ...f, annotated: true })),
+                ],
+              },
+            ];
+      const refreshed = await refreshPlan(
+        { ...d, surveyor: { survey: async () => ({ sha: SHA(1), files }) } },
+        kind === "stale" ? SHA(0) : SHA(1),
+        batchId,
+      );
+      if (kind === "stale")
+        expect(refreshed).toMatchObject({ ok: false, error: { code: "wrong_commit" } });
+      else if (kind === "partial")
+        expect(refreshed).toMatchObject({
+          value: [{ batchId, functions: [{ qualname: "g", line: 18 }] }],
+        });
+      else
+        expect(await d.store.load(batchId)).toMatchObject({
+          state: "parked",
+          note: kind === "reader" ? "reads_annotations" : "function_missing",
+        });
+    },
+  );
+});
 describe("a full batch", () => {
   it("can park a dispatch or claim error before any attempt without making up a claim", async () => {
     const d = deps();

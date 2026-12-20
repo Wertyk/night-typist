@@ -35,7 +35,8 @@ export type Publication = {
 
 export type MergeResult = { readonly receipt: string | null; readonly decision: Decision };
 
-export type AttemptRecord = {
+type Omissions = { readonly omissions?: Readonly<Record<string, string>> };
+export type AttemptRecord = Omissions & {
   readonly number: number;
   readonly baseSha: string;
   readonly headSha: string | null;
@@ -71,7 +72,7 @@ export type Worktree = {
   readonly path: string;
 };
 
-export type CommitResult = {
+export type CommitResult = Omissions & {
   readonly headSha: string;
   readonly changed: boolean;
   readonly tokensUsed: number;
@@ -83,16 +84,21 @@ export interface Workbench {
     ref: AttemptRef,
   ): Promise<{ readonly worktree: Worktree; readonly commit: CommitResult | null } | null>;
   create(baseSha: string, batch: Batch, attempt: number): Promise<Worktree>;
-  commit(worktree: Worktree, file: string, tokensUsed: number): Promise<CommitResult>;
+  commit(
+    worktree: Worktree,
+    file: string,
+    tokensUsed: number,
+    omissions?: Omissions["omissions"],
+  ): Promise<CommitResult>;
   cleanup(worktree: Worktree): Promise<void>;
 }
 
 export type TypistResult =
-  | {
+  | (Omissions & {
       readonly kind: "complete" | "incomplete";
       readonly message: string;
       readonly tokensUsed: number;
-    }
+    })
   | { readonly kind: "unavailable"; readonly tokensUsed: number; readonly retryAfterMs?: number };
 
 export interface CodeTypist {
@@ -109,7 +115,9 @@ export type Branch = {
   readonly headSha: string;
 };
 
+export type PullDescription = { title: string; body: string };
 export type PullRequest = {
+  readonly description?: PullDescription;
   readonly url: string;
   readonly number: number;
   readonly state: "open" | "closed" | "merged";
@@ -126,7 +134,13 @@ export interface Forge {
   findBranch(branchName: string): Promise<Branch | null>;
   push(branchName: string, headSha: string): Promise<Branch>;
   findPullRequest(branchName: string): Promise<PullRequest | null>;
-  openPullRequest(branchName: string, baseSha: string, headSha: string): Promise<PullRequest>;
+  openPullRequest(
+    branchName: string,
+    baseSha: string,
+    headSha: string,
+    description: PullDescription,
+  ): Promise<PullRequest>;
+  updatePullRequest?(pr: PullRequest, description: PullDescription): Promise<void>;
   /** Pin both commits atomically; a race with a base update must not merge untested code. */
   merge(pullRequest: PullRequest, headSha: string, baseSha: string): Promise<string | BaseMoved>;
   headOfBaseBranch(): Promise<string>;

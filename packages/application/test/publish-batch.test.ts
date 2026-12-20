@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { StoredBatch } from "../src/index.ts";
 import { publishBatch } from "../src/index.ts";
 import {
@@ -39,7 +39,15 @@ describe("publishBatch", () => {
     const ledger = new FakeLedger();
     const journal = new FakeJournal();
     const head = SHA(1);
-    store.seed(certified("mod-abc12345", head));
+    const b = certified("mod-abc12345", head);
+    store.seed({
+      ...b,
+      functions: [
+        ...b.functions,
+        { qualname: "omitted", annotated: false, line: 7, complexity: 2 },
+      ],
+    });
+    const open = vi.spyOn(forge, "openPullRequest");
 
     const result = await publishBatch(
       { store, forge, ledger, journal },
@@ -49,6 +57,28 @@ describe("publishBatch", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.value.parked).toBe(false);
+    expect(open).toHaveBeenCalledWith(
+      "nt/mod-abc12345",
+      SHA(0),
+      head,
+      expect.objectContaining({
+        title: "Add type hints to lib/thing.py: f",
+        body: expect.stringContaining("omitted"),
+      }),
+    );
+    const description = open.mock.calls[0]?.[3];
+    if (!description) throw new Error("Missing PR description");
+    for (const text of [
+      "| Check | Result |",
+      "| Program unchanged | Passed |",
+      "| Static type checks | Passed |",
+      "1 of 1",
+      "real calls",
+      "Left out",
+      "no reason",
+    ])
+      expect(description.body).toContain(text);
+    expect(description.body).not.toMatch(/Tirion|Omega|Witness|mypy|Ollama/i);
     expect(result.value.batch.state).toBe("published");
     expect(result.value.branch.headSha).toBe(head);
     expect(result.value.pullRequest.state).toBe("open");

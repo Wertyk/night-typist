@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import {
@@ -219,7 +219,14 @@ export function localServices(
           path: fileOf(a),
           readsAnnotations: false,
           contentHash: hash(source(a)),
-          functions: [{ qualname: a.name, complexity: 1, annotated: false, line: 1 }],
+          functions: [
+            {
+              qualname: a.name,
+              complexity: 1,
+              annotated: readFileSync(join(bench.repo, fileOf(a)), "utf8").includes("x: int"),
+              line: 1,
+            },
+          ],
         })),
       };
     },

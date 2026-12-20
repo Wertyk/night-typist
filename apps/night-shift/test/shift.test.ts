@@ -9,11 +9,9 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { scriptedModel } from "@future-agi/omega-core/testing";
 import { acquireLock } from "@night-typist/adapters";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { pauseMs } from "../src/actions.ts";
-import { dispatch, review } from "../src/agents.ts";
 import { main } from "../src/cli.ts";
 import { typistBrief } from "../src/typist-brief.ts";
 
@@ -43,6 +41,14 @@ it("always gives the standard brief, even on a retry", () => {
     "Iterator",
     "Generator",
     "pick the small one",
+    "./.typist/check sample.py",
+    "CERTIFIED",
+    "NEEDS HUMAN",
+    "no network",
+    "do not install",
+    "do not look for tools elsewhere",
+    "leave out",
+    "OMITTED",
   ])
     expect(basic).toContain(term);
   const retry = typistBrief(batch, "3.7", "pick the small one", {
@@ -53,40 +59,13 @@ it("always gives the standard brief, even on a retry", () => {
   for (const text of [basic, "fresh", "wrong: Tuple!\nline 3", "Try Optional.", "+def f()"])
     expect(retry).toContain(text);
 });
-it("allows two agent attempts, rejects non-offered ids, and has no approval tool", async () => {
-  const invalid = {
-    toolCalls: [
-      { id: "bad", name: "pick_batch", arguments: { batchId: "not-offered", brief: "wrong" } },
-    ],
-  };
-  const model = scriptedModel({ id: "mistakes", turns: [invalid, "done", "no tool"] });
-  const picked = await dispatch([{ ...batch, hasTests: true, issues: [] }], model);
-  expect(picked).toMatchObject({ batchId: batch.batchId, fallback: true });
-  expect(model.calls).toBe(3);
-  expect(JSON.stringify(model.requests[0]?.messages)).toContain("complexity");
-  const no = scriptedModel({ id: "no", turns: ["approve", "approve"] });
-  expect(await review(["reason A", "reason B"], "-old", no)).toEqual({
-    feedback: "reason A\nreason B",
-    fallback: true,
-  });
-  expect(no.requests[0]?.tools.map((t) => t.name)).toEqual(["send_back", "ask_human"]);
-  const human = scriptedModel({
-    id: "human",
-    turns: [
-      "oops",
-      { toolCalls: [{ id: "q", name: "ask_human", arguments: { question: "Which type?" } }] },
-      "ok",
-    ],
-  });
-  expect(await review(["ambiguous"], "+new", human)).toMatchObject({ question: "Which type?" });
-});
 function fixture(extra: Record<string, unknown> = {}) {
   const root = mkdtempSync(join(tmpdir(), "shift-"));
   onTestFinished(() => rmSync(root, { recursive: true, force: true }));
   const config = join(root, "shift.json");
   const target = JSON.parse(readFileSync(resolve("shifts/boltons.json"), "utf8"));
   writeFileSync(config, JSON.stringify({ ...target, ...extra }));
-  const state = join(root, ".local", "test"),
+  const state = join(root, ".local", "test", "boltons"),
     out = join(root, "runs", "test");
   const run = (args: string[] = [], signal = new AbortController().signal) =>
     main(["start", "--config", config, "--shift", "test", "--local", ...args], root, signal);
@@ -112,11 +91,118 @@ it("resumes after a batch cap, repairs a torn log, then rebuilds solely from pub
   expect(f.read("report.md")).toBe(report);
   expect(f.read("events.jsonl")).toBe(evidence);
 }, 30000);
+it("shares a budget and one report across targets, skipping an invalid one and resuming in order", async () => {
+  const f = fixture();
+  const config = join(f.root, "shift.json");
+  const base = JSON.parse(readFileSync(config, "utf8"));
+  const first = base.targets[0];
+  const small = join(f.root, "one.json");
+  writeFileSync(
+    small,
+    JSON.stringify([{ name: "double", edits: ["int"], verdicts: ["certified"] }]),
+  );
+  writeFileSync(
+    config,
+    JSON.stringify({
+      ...base,
+      tokenBudget: 20,
+      targets: [
+        { ...first, recordings: small },
+        { ...first, name: "broken", fork: "invalid" },
+        { ...first, name: "second" },
+      ],
+    }),
+  );
+  expect(await f.run(["--max-batches", "1"])).toBe(0);
+  expect(f.read("report.md")).toContain("max_batches");
+  expect(await f.run()).toBe(0);
+  const report = f.read("report.md");
+  for (const term of [
+    "boltons",
+    "broken",
+    "misconfigured",
+    "second",
+    "token_budget",
+    "Tokens used: 20",
+    "Merged: 2",
+  ])
+    expect(report).toContain(term);
+  expect(report.indexOf("boltons")).toBeLessThan(report.indexOf("second"));
+  const records = f
+    .read("events.jsonl")
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line))
+    .filter((e) => e.step === "record");
+  expect(records.map((r) => r.evidence.target)).toEqual(["boltons", "second"]);
+  for (const name of ["boltons", "second"])
+    expect(f.read("night-shift.log")).toContain(`[${name}]`);
+  expect(records[0].batch).toBe(records[1].batch);
+  expect(existsSync(join(f.state, "../second/state.sqlite"))).toBe(true);
+  expect(await main(["report", "--shift", "test"], f.root)).toBe(0);
+  expect(f.read("report.md")).toBe(report);
+}, 30000);
+it("keeps private paths and credentials out of every public artifact and rebuilt report", async () => {
+  const f = fixture();
+  const file = join(f.root, "recordings.json");
+  const config = join(f.root, "shift.json");
+  const token = "secret-fork-token";
+  vi.stubEnv("GITHUB_TOKEN", token);
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
+  const paths = [f.root, process.cwd(), process.env.HOME ?? "", token];
+  const message = paths.map((p) => `${p}/private.py`).join(" ");
+  writeFileSync(
+    file,
+    JSON.stringify([
+      { name: "first", error: message },
+      { name: "second", edits: ["int"], verdicts: ["needs_human"], reason: message },
+    ]),
+  );
+  writeFileSync(
+    config,
+    JSON.stringify({ ...JSON.parse(readFileSync(config, "utf8")), recordings: file }),
+  );
+  expect(await f.run()).toBe(0);
+  expect(await main(["report", "--shift", "test"], f.root)).toBe(0);
+  for (const name of readdirSync(f.out, { recursive: true, encoding: "utf8" })) {
+    if (name === "certificates") continue;
+    const content = f.read(name);
+    expect(content).toContain("private.py");
+    for (const p of paths.filter(Boolean)) expect(content.includes(p)).toBe(false);
+  }
+}, 15000);
+it("requires a plan, reports all misconfigured targets without creating unsafe directories and rejects changed resumes", async () => {
+  const f = fixture({ targets: [] });
+  await expect(f.run()).rejects.toThrow("targets");
+  const path = join(f.root, "shift.json");
+  const base = JSON.parse(readFileSync(resolve("shifts/boltons.json"), "utf8"));
+  writeFileSync(
+    path,
+    JSON.stringify({
+      ...base,
+      targets: [null, { name: "../other" }, { ...base.targets[0], name: "shift.lock" }],
+    }),
+  );
+  expect(await f.run()).toBe(2);
+  expect(f.read("report.md")).toContain("misconfigured");
+  writeFileSync(path, JSON.stringify(base));
+  await expect(f.run()).rejects.toThrow("configuration changed");
+});
+it("diagnoses unreadable and malformed configurations before work begins", async () => {
+  const f = fixture();
+  const config = join(f.root, "shift.json");
+  writeFileSync(config, "{");
+  await expect(f.run()).rejects.toThrow("shift configuration");
+  rmSync(config);
+  await expect(f.run()).rejects.toThrow("shift configuration");
+});
 it("rejects unsafe ids, unknown commands and conflicting locks", async () => {
   const f = fixture();
   await expect(main(["report", "--shift", ".."], f.root)).rejects.toThrow();
   await expect(main(["bogus", "--shift", "id"], f.root)).rejects.toThrow("Expected start");
-  const release = acquireLock(f.state);
+  const release = acquireLock(join(f.state, ".."));
   try {
     await expect(f.run()).rejects.toThrow(/locked/);
   } finally {
@@ -152,7 +238,7 @@ it("respects a token budget between batches", async () => {
   expect(f.read("report.md")).toContain("token_budget");
   expect(f.read("report.md")).toContain("Merged: 1");
 }, 15000);
-it("drains a running step, resumes its checkpoint and ends after three unexpected errors", async () => {
+it("drains a running step, resumes its checkpoint and ends after five unexpected errors", async () => {
   const f = fixture();
   const control = new AbortController();
   const timer = setInterval(() => {
@@ -168,7 +254,19 @@ it("drains a running step, resumes its checkpoint and ends after three unexpecte
   const answers = JSON.parse(readFileSync(gate, "utf8"));
   for (const answer of answers) answer.error = "recording missing";
   writeFileSync(gate, JSON.stringify(answers));
-  expect(await f.run()).toBe(1);
-  expect(f.read("report.md")).toContain("unexpected_errors");
-  expect(f.read("report.md")).toContain("recording missing");
+  expect(await f.run()).toBe(0);
+  expect(f.read("report.md")).not.toContain("unexpected_errors");
+  const five = fixture({ recordings: join(f.root, "five.json") });
+  writeFileSync(
+    join(f.root, "five.json"),
+    JSON.stringify([
+      ...answers,
+      { ...answers[0], name: "fifth" },
+      { ...answers[0], name: "sixth" },
+    ]),
+  );
+  expect(await five.run()).toBe(1);
+  expect(five.read("report.md")).toContain("unexpected_errors");
+  expect(five.read("report.md")).toContain("Parked (need a decision): 5");
+  expect(five.read("report.md")).toContain("recording missing");
 }, 30000);

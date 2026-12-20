@@ -3,8 +3,10 @@ import { join } from "node:path";
 import {
   type AgentWorkflowCheckpoint,
   AgentWorkflowRunner,
+  agentStep,
   createOmega,
   defineWorkflow,
+  type ModelProvider,
   tool,
   toolStep,
   workflowEdge,
@@ -13,36 +15,51 @@ import {
 import { atomicWrite, readJson } from "@night-typist/adapters";
 import { MAX_ATTEMPTS } from "@night-typist/domain";
 import { type Active, actions } from "./actions.ts";
+import { workflowAgents } from "./agents.ts";
 import { type Crew, shiftEvent } from "./crew.ts";
 
 type Step = keyof ReturnType<typeof actions>;
-const routes: Record<Step, Step[]> = {
-  dispatch: ["claim"],
+const routes: Record<Step, (Step | "dispatch" | "review")[]> = {
+  facts: ["dispatch", "record"],
+  dispatch_fallback: ["claim"],
   claim: ["annotate"],
   annotate: ["certify", "judge"],
   certify: ["judge", "park"],
-  judge: ["publish", "review", "park"],
+  judge: ["publish", "review_facts", "park"],
   publish: ["await_gate", "record"],
   await_gate: ["judge_gate", "record"],
-  judge_gate: ["merge", "review", "park"],
-  merge: ["record", "review", "park"],
-  review: ["park"],
+  judge_gate: ["merge", "review_facts", "park"],
+  merge: ["record", "review_facts", "park"],
+  review_facts: ["review"],
+  review_fallback: ["feedback"],
+  feedback: ["park"],
   park: ["record"],
   record: [],
 };
 const ids = Object.keys(routes) as Step[];
 const condition = (equals: string) => ({ path: "output.content.next", equals });
-const workflow = defineWorkflow({
-  id: "night-typist",
-  name: "One batch",
-  steps: ids.map((id) => toolStep(id, id, { arguments: {} })),
-  edges: [
-    ...ids.flatMap((id) =>
-      routes[id].map((next) => workflowEdge(id, next, { condition: condition(next) })),
-    ),
-    workflowLoopEdge("review", "claim", { until: condition("park"), maxPasses: MAX_ATTEMPTS }),
-  ],
-}).workflow;
+function graph({ dispatcher, reviewer }: ReturnType<typeof workflowAgents>) {
+  const retry = { maxAttempts: 2 };
+  return defineWorkflow({
+    id: "night-typist",
+    name: "One batch",
+    steps: [
+      ...ids.map((id) => toolStep(id, id, { arguments: {} })),
+      agentStep("dispatch", dispatcher, { inputFrom: "nodes.facts.content.data", retry }),
+      agentStep("review", reviewer, { inputFrom: "nodes.review_facts.content.data", retry }),
+    ],
+    edges: [
+      ...ids.flatMap((id) =>
+        routes[id].map((next) => workflowEdge(id, next, { condition: condition(next) })),
+      ),
+      workflowEdge("dispatch", "claim"),
+      workflowEdge("dispatch", "dispatch_fallback", { kind: "error" }),
+      workflowEdge("review", "feedback"),
+      workflowEdge("review", "review_fallback", { kind: "error" }),
+      workflowLoopEdge("feedback", "claim", { until: condition("park"), maxPasses: MAX_ATTEMPTS }),
+    ],
+  });
+}
 
 function checkpoint(path: string, active: Active) {
   const value = readJson<AgentWorkflowCheckpoint>(path);
@@ -54,10 +71,12 @@ function checkpoint(path: string, active: Active) {
     throw new Error("Unusable checkpoint");
   return value;
 }
-export async function workflowRun(c: Crew, active: Active) {
+export async function workflowRun(c: Crew, active: Active, model?: ModelProvider) {
+  const crew = workflowAgents(c, active, model);
+  const { workflow, agents } = graph(crew);
   const file = join(c.state, "checkpoint.json");
   let started = false;
-  let step: Step = "dispatch";
+  let step: Step = "facts";
   // A store write is the receipt boundary for steps without a forge effect.
   // Publication and merge have earlier hooks inside the local remote itself.
   const ops = actions(
@@ -84,8 +103,11 @@ export async function workflowRun(c: Crew, active: Active) {
         started = true;
         c.inject(`${name}:before`);
         try {
-          const next = await ops[name]();
+          if (crew.blocked()) throw crew.blocked();
+          const next = await c.retry(name, ops[name]);
           c.inject(`${name}:after`);
+          if (name === "facts") return { next, data: JSON.stringify(active.offers) };
+          if (name === "review_facts") return { next, data: JSON.stringify(active.review) };
           return { next };
         } catch (error) {
           failure = error;
@@ -94,11 +116,24 @@ export async function workflowRun(c: Crew, active: Active) {
       },
     }),
   );
-  const app = createOmega({ tools });
+  const app = createOmega({ tools, agents, providers: [crew.model], maxTurns: 2 });
   const runner = new AgentWorkflowRunner({
     runtime: app.runtime,
+    agents: [crew.dispatcher.spec, crew.reviewer.spec],
+    stepHooks: {
+      agentRunOptions: () => ({ strictToolAllowlist: true }),
+      beforeNode({ node }) {
+        if (node.kind !== "agent") return;
+        started = true;
+        c.inject(`${node.id}:before`);
+        if (crew.answered(node.id)) return { output: { content: "Recorded" } };
+      },
+      afterNode({ node }) {
+        if (node.kind === "agent") c.inject(`${node.id}:after`);
+      },
+    },
     onEvent: (e) => {
-      if (e.kind === "workflow.checkpointed")
+      if (e.kind === "workflow.checkpointed" && !crew.blocked())
         atomicWrite(file, JSON.stringify(e.checkpoint), () => {
           if (existsSync(file)) c.inject("checkpoint:during");
         });

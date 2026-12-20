@@ -1,16 +1,16 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, onTestFinished, vi } from "vitest";
 import {
+  checkWitness,
   fileJournal,
   git,
   gitWorkbench,
   parseResult,
   pidFile,
-  prepareWitness,
   sqliteState,
   stopTypist,
   tirionTypist,
@@ -107,12 +107,12 @@ it("uses a configured verifier and rejects a missing project before starting a l
   const dir = temp();
   const project = join(dir, "verifier");
   mkdirSync(project);
-  await expect(prepareWitness(dir, project)).rejects.toThrow(/Witness/);
+  expect(() => checkWitness(project)).toThrow(/Witness/);
   writeFileSync(
     join(project, "pyproject.toml"),
     '[project.scripts]\nwitness = "witness.cli:main"\n',
   );
-  expect(await prepareWitness(dir, project)).toBe(project);
+  expect(checkWitness(project)).toBe(project);
 });
 it("never kills an unrelated PID and escalates for a matching process ignoring TERM", async () => {
   const dir = temp();
@@ -161,6 +161,67 @@ it("handles status, limits, usage and malformed replies without exposing model t
     ),
   ).toMatchObject({ kind: "complete", tokensUsed: 9 });
 });
+it("isolates the Typist, blocks questions and previews by absolute path without staging the checker", async () => {
+  const { state, tree, base } = await repo();
+  vi.stubEnv("PATH", `${state}:${process.env.PATH}`);
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
+  const bin = join(state, ".venv/bin");
+  mkdirSync(bin, { recursive: true });
+  const executable = (path: string, body: string) =>
+    writeFileSync(path, `#!/bin/sh\n${body}`, { mode: 0o755 });
+  executable(join(bin, "witness"), 'echo "CERTIFIED $*"');
+  executable(
+    join(state, "tirion"),
+    `test "$HOME" = "$TIRION_HOME" && test -z "$(ls -A "$HOME")" || exit 5
+ while [ "$1" != --hooks-config ]; do shift; done
+ cp "$2" '${state}/hooks.json'
+ echo '{"outcome":{"status":"completed"},"final_text":"OMITTED C.f: cannot change its default"}'`,
+  );
+  const result = await tirionTypist(state, {
+    witnessProject: state,
+    tests: ["pkg/tests"],
+    minPython: "3.10",
+    pythonPath: ["src"],
+  }).run("work", tree);
+  expect(result).toMatchObject({
+    kind: "complete",
+    omissions: { "C.f": "cannot change its default" },
+  });
+  const hook = JSON.parse(readFileSync(join(state, "hooks.json"), "utf8")).hooks
+    .PermissionRequest[0];
+  expect(hook.matcher).toBe("*");
+  expect(hook.hooks[0].onFailure).toBe("block");
+  const denied = spawnSync("/bin/sh", ["-c", hook.hooks[0].command], { encoding: "utf8", env: {} });
+  expect(denied.status).toBe(2);
+  expect(denied.stderr).toContain("Not allowed");
+  const check = () =>
+    spawnSync("./.typist/check", [batch.file], {
+      cwd: tree.path,
+      encoding: "utf8",
+      env: { PATH: process.env.PATH },
+    });
+  expect(check().stdout).toContain("CERTIFIED preview");
+  for (const term of [
+    "--tests pkg/tests",
+    "--python-path src",
+    "--min-python 3.10",
+    "--file sample.py",
+  ])
+    expect(check().stdout).toContain(term);
+  expect(await git(tree.path, "status", "--porcelain")).toBe("");
+  executable(
+    join(bin, "witness"),
+    `if [ "$1" = preview ]; then exit 2; fi; echo '{"verdict":"needs_human","reasons":[{"code":"test","message":"ambiguous"}]}';exit 3`,
+  );
+  writeFileSync(
+    join(tree.path, batch.file),
+    "from __future__ import annotations\ndef f() -> None: pass\n",
+  );
+  expect(check().stdout).toContain("NEEDS HUMAN");
+  expect(await git(tree.path, "rev-parse", "HEAD")).toBe(base);
+}, 15000);
 it("supervises the real wrapper; neither child gets git credentials in argv or environment", async () => {
   const { state, tree, base } = await repo();
   const token = "private-github-value";
@@ -179,7 +240,13 @@ it("supervises the real wrapper; neither child gets git credentials in argv or e
   fake("tirion", '{"outcome":{"status":"incomplete","reason":"budget"}}', 1);
   const typist = tirionTypist(state);
   expect(await typist.run("do work", tree)).toMatchObject({ kind: "incomplete" });
-  const cli = witnessCli({ repo: tree.path, files: "*.py", tests: "tests", minPython: "3.7" });
+  const cli = witnessCli({
+    repo: tree.path,
+    files: ["*.py", "more/*.py"],
+    tests: ["tests", "other"],
+    pythonPath: ["src", "more"],
+    minPython: "3.7",
+  });
   fake(
     "uv",
     JSON.stringify({
@@ -250,6 +317,9 @@ it("supervises the real wrapper; neither child gets git credentials in argv or e
   expect(log).not.toContain(token);
   expect(log).not.toContain("GITHUB_TOKEN");
   expect(log.match(/witness certify/g)).toHaveLength(5);
+  expect(log).toContain("--files *.py --files more/*.py");
+  expect(log).toContain("--tests tests --tests other");
+  expect(log.match(/--python-path src --python-path more/g)).toHaveLength(8);
   for (const text of [
     "--cd",
     tree.path,
@@ -259,8 +329,12 @@ it("supervises the real wrapper; neither child gets git credentials in argv or e
     "fail-on-ask",
     "--no-subagents",
     "--no-memory-auto-save",
-    "--max-model-requests",
-    "--timeout",
+    "--max-model-requests 40",
+    "--timeout 600",
+    "--hooks-config",
+    `HOME=${state}/`,
+    `TIRION_HOME=${state}/`,
+    "TMPDIR=",
     "TIRION_SETTINGS_PATH=",
   ])
     expect(log).toContain(text);

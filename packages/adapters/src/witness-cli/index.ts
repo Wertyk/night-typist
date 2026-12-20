@@ -1,6 +1,8 @@
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Surveyor, WitnessBench } from "@night-typist/application";
 import { z } from "zod";
+import { Misconfiguration } from "../failures.ts";
 import { git } from "../git-workbench/index.ts";
 import { command } from "../process.ts";
 
@@ -41,9 +43,10 @@ const certificate = z.object({
 });
 type Options = {
   repo: string;
-  files: string;
+  files: string | string[];
+  pythonPath?: string[];
   minPython: string;
-  tests: string;
+  tests: string | string[];
   witnessProject?: string;
 };
 export class WitnessError extends Error {
@@ -51,36 +54,24 @@ export class WitnessError extends Error {
     super("witness_error");
   }
 }
+export function checkWitness(project: string) {
+  const manifest = join(project, "pyproject.toml");
+  if (!existsSync(manifest) || !/^witness\s*=/m.test(readFileSync(manifest, "utf8")))
+    throw new Misconfiguration(`Missing Witness CLI at ${project}`);
+  return project;
+}
 export function witnessCli(options: Options): Surveyor & WitnessBench {
+  const flags = (key: string, values: string | string[]) =>
+    [values].flat().flatMap((v) => [key, v]);
+  const roots = flags(
+    "--python-path",
+    options.pythonPath?.length === 1 && options.pythonPath[0] === "."
+      ? []
+      : (options.pythonPath ?? []),
+  );
   const prefix = ["run", "--project", options.witnessProject ?? "witness"];
   async function run(args: string[]) {
-    const result = await command(
-      "uv",
-      [...prefix, "witness", ...args],
-      process.cwd(),
-      {},
-      1_800_000,
-    );
-    if (
-      args[0] !== "survey" ||
-      result.code !== 2 ||
-      !result.stderr.includes("invalid choice: 'survey'")
-    )
-      return result;
-    const sha = await git(options.repo, "rev-parse", "HEAD");
-    return command(
-      "uv",
-      [
-        ...prefix,
-        "python",
-        "-I",
-        join(import.meta.dirname, "survey.py"),
-        options.repo,
-        options.files,
-        sha,
-      ],
-      process.cwd(),
-    );
+    return command("uv", [...prefix, "witness", ...args], process.cwd(), {}, 1_800_000);
   }
   async function invoke<T>(args: string[], decode: (text: string, code: number) => T) {
     for (let i = 0; i < 2; i++) {
@@ -96,19 +87,22 @@ export function witnessCli(options: Options): Surveyor & WitnessBench {
   }
   return {
     async survey() {
-      return invoke(["survey", "--repo", options.repo, "--files", options.files], (text, code) => {
-        if (code !== 0) throw new WitnessError();
-        const data = survey.parse(JSON.parse(text));
-        return {
-          sha: data.sha,
-          files: data.files.map((f) => ({
-            path: f.path,
-            contentHash: f.content_hash,
-            readsAnnotations: f.reads_annotations,
-            functions: f.functions,
-          })),
-        };
-      });
+      return invoke(
+        ["survey", "--repo", options.repo, ...flags("--files", options.files), ...roots],
+        (text, code) => {
+          if (code !== 0) throw new WitnessError();
+          const data = survey.parse(JSON.parse(text));
+          return {
+            sha: data.sha,
+            files: data.files.map((f) => ({
+              path: f.path,
+              contentHash: f.content_hash,
+              readsAnnotations: f.reads_annotations,
+              functions: f.functions,
+            })),
+          };
+        },
+      );
     },
     async certify(tree, file, headSha) {
       const baseSha = await git(tree.path, "rev-parse", `${headSha}^`);
@@ -125,8 +119,8 @@ export function witnessCli(options: Options): Surveyor & WitnessBench {
           file,
           "--min-python",
           options.minPython,
-          "--tests",
-          options.tests,
+          ...flags("--tests", options.tests),
+          ...roots,
         ],
         (text, code) => {
           const c = certificate.parse(JSON.parse(text));

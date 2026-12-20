@@ -1,11 +1,14 @@
 import type { Forge, PullRequest } from "@night-typist/application";
 import { z } from "zod";
+import { Misconfiguration, requestJson } from "../failures.ts";
 import { remoteGit } from "../git-workbench/index.ts";
 
 const ref = z.object({ sha: z.string() });
 const prSchema = z.object({
   number: z.number(),
   html_url: z.string(),
+  title: z.string().optional(),
+  body: z.string().nullish(),
   state: z.enum(["open", "closed"]),
   merged_at: z.string().nullish(),
   merge_commit_sha: z.string().nullish(),
@@ -25,15 +28,16 @@ export function githubForge({
 }: Settings): Forge {
   const leases = new Map<string, string>();
   async function request(path: string, method = "GET", data?: object, allowMissing = false) {
-    const response = await fetch(`${api}/repos/${fork}/${path}`, {
-      method,
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      ...(data ? { body: JSON.stringify(data) } : {}),
-      signal: AbortSignal.timeout(30000),
-    });
-    if (allowMissing && response.status === 404) return null;
-    if (!response.ok) throw new Error(`GitHub ${method} ${path}: ${response.status}`);
-    return response.json();
+    return requestJson(
+      `GitHub ${method} ${path}`,
+      `${api}/repos/${fork}/${path}`,
+      {
+        method,
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        ...(data ? { body: JSON.stringify(data) } : {}),
+      },
+      allowMissing,
+    );
   }
   async function findBranch(name: string) {
     const data = await request(`git/ref/heads/${name}`, "GET", undefined, true);
@@ -43,12 +47,18 @@ export function githubForge({
   }
   async function headOfBaseBranch() {
     const branch = await findBranch(base);
-    if (!branch) throw new Error("Missing base branch");
+    if (!branch) throw new Misconfiguration(`Missing base branch ${base} on ${fork}`);
     return branch.headSha;
   }
   async function pull(data: unknown): Promise<PullRequest> {
     const p = prSchema.parse(data);
-    const pr = { number: p.number, url: p.html_url, headSha: p.head.sha, baseSha: p.base.sha };
+    const pr = {
+      ...(p.title ? { description: { title: p.title, body: p.body ?? "" } } : {}),
+      number: p.number,
+      url: p.html_url,
+      headSha: p.head.sha,
+      baseSha: p.base.sha,
+    };
     if (!p.merged_at) return { ...pr, state: p.state };
     if (!p.merge_commit_sha) return { ...pr, state: "merged", mergedBy: "human" };
     const mergeReceipt = p.merge_commit_sha;
@@ -88,11 +98,14 @@ export function githubForge({
       const rows = z.array(prSchema).parse(await request(`pulls?${query}`));
       return rows.length ? pull(rows[0]) : null;
     },
-    async openPullRequest(name, baseSha, headSha) {
+    async openPullRequest(name, _baseSha, _headSha, description) {
       validateBranch(name);
-      const title = `Add type annotations for ${name.slice(3)}`;
-      const body = `Annotation-only change against ${baseSha}. The certificate for the published head (${headSha}) records the scope, program equivalence, tests and runtime evidence.`;
-      return pull(await request("pulls", "POST", { title, body, head: name, base }));
+      return pull(await request("pulls", "POST", { ...description, head: name, base }));
+    },
+    async updatePullRequest(pr, description) {
+      if (pr.description?.title === description.title && pr.description.body === description.body)
+        return;
+      await request(`pulls/${pr.number}`, "PATCH", description);
     },
     async merge(pr, headSha, baseSha) {
       const current = await headOfBaseBranch();

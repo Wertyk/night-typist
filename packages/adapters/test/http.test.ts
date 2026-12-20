@@ -3,7 +3,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, onTestFinished } from "vitest";
-import { git, githubForge, sonarGate } from "../src/index.ts";
+import { git, githubForge, Misconfiguration, Outage, sonarGate, Unexpected } from "../src/index.ts";
 
 async function server(handle: (url: URL, method: string, body: string) => unknown) {
   const requests: URL[] = [];
@@ -18,6 +18,8 @@ async function server(handle: (url: URL, method: string, body: string) => unknow
       return;
     }
     if (typeof result === "number") res.statusCode = result;
+    if (result instanceof Response)
+      res.writeHead(result.status, Object.fromEntries(result.headers));
     res.end(JSON.stringify(result));
   });
   await new Promise<void>((ok) => http.listen(0, "127.0.0.1", ok));
@@ -28,6 +30,114 @@ async function server(handle: (url: URL, method: string, body: string) => unknow
   if (!address || typeof address === "string") throw new Error("no port");
   return { url: `http://127.0.0.1:${address.port}`, requests };
 }
+it("classifies connection, status and rate-limit failures without leaking credentials", async () => {
+  const responses = [
+    "disconnect",
+    502,
+    429,
+    new Response(null, { status: 403, headers: { "Retry-After": "25" } }),
+    new Response(null, {
+      status: 403,
+      headers: {
+        "x-ratelimit-remaining": "0",
+        "x-ratelimit-reset": String(Math.ceil(Date.now() / 1000) + 30),
+      },
+    }),
+    401,
+    403,
+    422,
+    404,
+  ];
+  const api = await server(() => responses.shift());
+  const forge = githubForge({
+    repo: ".",
+    fork: "user/fork",
+    base: "main",
+    token: "token",
+    api: api.url,
+  });
+  for (let i = 0; i < 3; i++) await expect(forge.headOfBaseBranch()).rejects.toBeInstanceOf(Outage);
+  await expect(forge.headOfBaseBranch()).rejects.toMatchObject({ retryAfterMs: 25000 });
+  await expect(forge.headOfBaseBranch()).rejects.toMatchObject({
+    retryAfterMs: expect.any(Number),
+  });
+  for (let i = 0; i < 2; i++)
+    await expect(forge.headOfBaseBranch()).rejects.toBeInstanceOf(Misconfiguration);
+  await expect(forge.headOfBaseBranch()).rejects.toBeInstanceOf(Unexpected);
+  await expect(sonarGate("missing", "main", api.url).baselineIssues("a.py")).rejects.toBeInstanceOf(
+    Misconfiguration,
+  );
+});
+it("does not treat a forbidden response with unused quota as a rate limit", async () => {
+  const responses = [
+    new Response(null, {
+      status: 403,
+      headers: { "x-ratelimit-remaining": "42", "x-ratelimit-reset": "1234" },
+    }),
+    new Response(null, { status: 403, headers: { "x-ratelimit-reset": "1234" } }),
+    new Response(null, {
+      status: 429,
+      headers: { "retry-after": new Date(Date.now() + 30000).toUTCString() },
+    }),
+    503,
+    undefined,
+  ];
+  const api = await server(() => responses.shift());
+  const sonar = sonarGate("p", "base", api.url, undefined, true);
+  await expect(sonar.baselineIssues("file")).rejects.toBeInstanceOf(Misconfiguration);
+  await expect(sonar.baselineIssues("file")).rejects.toMatchObject({ retryAfterMs: 0 });
+  await expect(sonar.baselineIssues("file")).rejects.toMatchObject({
+    retryAfterMs: expect.any(Number),
+  });
+  await expect(sonar.gate(pr, head, 90000)).rejects.toBeInstanceOf(Outage);
+  await expect(sonar.baselineIssues("file")).rejects.toBeInstanceOf(Unexpected);
+});
+it("reports a lost git server as an outage during clone, fetch and push", async () => {
+  const repo = mkdtempSync(join(tmpdir(), "offline-"));
+  onTestFinished(() => rmSync(repo, { recursive: true, force: true }));
+  const api = await server(() => 502);
+  await git(repo, "init", "-b", "main");
+  await git(
+    repo,
+    "-c",
+    "user.name=test",
+    "-c",
+    "user.email=x@y",
+    "commit",
+    "--allow-empty",
+    "-m",
+    "test",
+  );
+  for (const args of [
+    ["clone", api.url, "target"],
+    ["fetch", api.url],
+    ["push", api.url, "main"],
+  ])
+    await expect(git(repo, ...args)).rejects.toBeInstanceOf(Outage);
+  expect(api.requests.length).toBeGreaterThanOrEqual(3);
+});
+it("retries a temporary gateway failure at every gate endpoint", async () => {
+  const seen = new Set<string>();
+  const api = await server((url) => {
+    if (!seen.has(url.pathname)) {
+      seen.add(url.pathname);
+      return 503;
+    }
+    if (url.pathname.endsWith("list"))
+      return { pullRequests: [{ key: "1", commit: { sha: head } }] };
+    if (url.pathname.endsWith("project_status")) return { projectStatus: { status: "OK" } };
+    return { paging: { total: 0 }, issues: [] };
+  });
+  const pauses: number[] = [];
+  expect(
+    (
+      await sonarGate("fork", "main", api.url, async (ms) => {
+        pauses.push(ms);
+      }).gate(pr, head, 90000)
+    ).status,
+  ).toBe("passed");
+  expect(pauses).toEqual([5000, 5000, 5000]);
+});
 const head = "a".repeat(40),
   base = "b".repeat(40);
 const pr = { number: 1, url: "pr/1", state: "open" as const, headSha: head, baseSha: base };
@@ -105,12 +215,49 @@ it("finds closed and merged PRs, checks base movement and pins the squash head",
   expect(await forge.findBranch("nt/gone")).toBeNull();
   await expect(forge.findBranch("nt/error")).rejects.toThrow("500");
   await expect(forge.push("main", head)).rejects.toThrow(/nt\//);
-  expect(await forge.openPullRequest("nt/a", base, head)).toEqual(pr);
+  expect(
+    await forge.openPullRequest("nt/a", base, head, {
+      title: "Add type hints to a.py: f",
+      body: "Checks passed",
+    }),
+  ).toEqual(pr);
   expect(await forge.merge(pr, head, base)).toEqual({ state: "base_moved", baseSha: head });
   moved = false;
   expect(await forge.merge(pr, head, base)).toBe("receipt");
   expect(JSON.parse(bodies[1] ?? "{}")).toMatchObject({ sha: head, merge_method: "squash" });
   expect(bodies.join()).not.toContain("token");
+});
+it("updates the description of a reused pull request only if the submitted certificate changed it", async () => {
+  let saved = { title: "previous", body: "old" };
+  let writes = 0;
+  const api = await server((_, method, body) => {
+    if (method === "PATCH") {
+      writes++;
+      saved = JSON.parse(body);
+    }
+    return [
+      {
+        ...saved,
+        number: 1,
+        html_url: "pr/1",
+        head: { sha: head },
+        base: { sha: base },
+        state: "open",
+      },
+    ];
+  });
+  const forge = githubForge({
+    repo: ".",
+    fork: "user/fork",
+    base: "main",
+    token: "token",
+    api: api.url,
+  });
+  const description = { title: "Add type hints to x.py: f", body: "new evidence" };
+  for (let i = 0; i < 2; i++)
+    await forge.updatePullRequest?.((await forge.findPullRequest("nt/a")) ?? pr, description);
+  expect(writes).toBe(1);
+  expect(saved).toEqual(description);
 });
 it("rejects incomplete pages and stale results if analysis changes while reading issues", async () => {
   let polls = 0,

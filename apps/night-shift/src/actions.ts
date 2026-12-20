@@ -1,7 +1,7 @@
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
-import { WitnessError, writeJson } from "@night-typist/adapters";
+import { atomicWrite, publicJson, WitnessError } from "@night-typist/adapters";
 import {
   annotateBatch,
   assessAnnotation,
@@ -12,12 +12,14 @@ import {
   parkBatch,
   publishBatch,
   type Result,
+  refreshPlan,
   type StoredBatch,
   witnessBatch,
 } from "@night-typist/application";
 import type { Decision } from "@night-typist/domain";
-import { dispatch, type Offer, provider, review } from "./agents.ts";
+import { answers, type Offer, type Review } from "./agents.ts";
 import { type Crew, event } from "./crew.ts";
+import { ShiftEnded } from "./outages.ts";
 import { type Retry, typistBrief } from "./typist-brief.ts";
 
 export type Active = {
@@ -25,6 +27,8 @@ export type Active = {
   batchId: string;
   attempt: number;
   brief?: string;
+  offers?: Offer[];
+  review?: { attempt: number; reasons: readonly string[]; diff: string; answer?: Review };
   retry?: Retry;
   reason?: string;
 };
@@ -40,10 +44,14 @@ export async function load(c: Crew, id: string) {
 function save(c: Crew, a: Active) {
   c.store.put("active", a);
 }
-async function offers(c: Crew): Promise<Offer[]> {
-  const planned = (await c.store.list()).filter((b) => b.state === "planned").slice(0, 4);
-  const dir = join(c.workbench.repo, c.config.tests);
-  const tests = existsSync(dir) ? readdirSync(dir, { recursive: true, encoding: "utf8" }) : [];
+async function offers(c: Crew, planned: StoredBatch[]): Promise<Offer[]> {
+  const tests = c.config.tests.flatMap((path) => {
+    const dir = join(c.workbench.repo, path);
+    if (!existsSync(dir)) return [];
+    return statSync(dir).isFile()
+      ? [path]
+      : readdirSync(dir, { recursive: true, encoding: "utf8" });
+  });
   return Promise.all(
     planned.map(async ({ batchId, file, functions }) => {
       const lines = new Set(functions.map((f) => f.line));
@@ -63,19 +71,16 @@ async function offers(c: Crew): Promise<Offer[]> {
     }),
   );
 }
-async function pick(c: Crew, a: Active) {
+async function facts(c: Crew, a: Active) {
   if (!a.brief) {
-    const options = await offers(c);
-    const result = await dispatch(options, provider(c.local, options[0]?.batchId));
-    c.inject("dispatch:during");
-    a.batchId = result.batchId;
-    a.brief = result.brief;
+    if ((await load(c, a.batchId)).state !== "planned") return "record";
+    const planned = unwrap(await refreshPlan(c, await c.workbench.refresh(), a.batchId));
+    if (!planned.some((b) => b.batchId === a.batchId)) return "record";
+    a.offers = await offers(c, planned);
+    c.inject("facts:during");
     save(c, a);
-    await c.journal.append(
-      event(await load(c, a.batchId), "dispatch", result.fallback ? "fallback" : "picked"),
-    );
   }
-  return "claim";
+  return "dispatch";
 }
 export function pauseMs(run: number, suggested = 0) {
   return Math.min(900000, Math.max(suggested, 5000 * 2 ** (run - 1)));
@@ -97,11 +102,12 @@ async function annotate(c: Crew, a: Active) {
       );
       return value.changed ? "certify" : "judge";
     }
-    const ms = pauseMs(run, value.retryAfterMs);
+    const ms = Math.max(0, Math.min(c.end - Date.now(), pauseMs(run, value.retryAfterMs)));
     await c.journal.append(
       event(value.batch, "pause", "unavailable", { detail: `waiting ${ms} ms` }),
     );
     await wait(c.local ? 1 : ms, undefined, { signal: c.signal });
+    if (Date.now() >= c.end) throw new ShiftEnded("shift_end");
     run = value.nextRun;
   }
 }
@@ -109,7 +115,10 @@ async function certify(c: Crew, a: Active) {
   if (a.reason === "witness_error") return "park";
   try {
     const { certificate } = unwrap(await witnessBatch(c, a));
-    writeJson(join(c.output, "certificates", `${certificate.headSha}.json`), certificate);
+    atomicWrite(
+      join(c.output, "certificates", `${certificate.headSha}.json`),
+      publicJson(c.output, certificate),
+    );
     return "judge";
   } catch (error) {
     if (!(error instanceof WitnessError)) throw error;
@@ -119,32 +128,37 @@ async function certify(c: Crew, a: Active) {
   }
 }
 function route(c: Crew, a: Active, d: Decision) {
-  if (d.kind === "retry") return "review";
+  if (d.kind === "retry") return "review_facts";
   if (d.kind === "merge") return "merge";
   a.reason = d.reason;
   save(c, a);
   return "park";
 }
-async function feedback(c: Crew, a: Active) {
+async function reviewFacts(c: Crew, a: Active) {
   const batch = await load(c, a.batchId);
   const attempt = batch.attempts.at(-1);
-  if (a.reason) return "park";
-  // A kill between saving feedback and checkpointing must not advance twice.
-  if (!attempt || a.attempt > attempt.number) return "claim";
+  if (!attempt) throw new Error("Review without reasons");
+  if (a.review?.attempt === a.attempt) return "review";
   if (batch.decision?.kind !== "retry") throw new Error("Review without reasons");
   const reasons = batch.decision.reasons;
   const diff = attempt.headSha ? await c.workbench.diff(attempt.baseSha, attempt.headSha) : "";
-  const result = await review(reasons, diff, provider(c.local));
-  c.inject("review:during");
+  a.review = { attempt: a.attempt, reasons, diff };
+  c.inject("review_facts:during");
+  save(c, a);
+  return "review";
+}
+async function feedback(c: Crew, a: Active) {
+  if (a.reason) return "park";
+  if (!a.review?.answer) throw new Error("No review answer");
+  if (a.attempt > a.review.attempt) return "claim";
+  const { answer: result, reasons, diff } = a.review;
   if ("question" in result) a.reason = result.question;
   else {
     a.retry = { reasons, diff, feedback: result.feedback };
     a.attempt++;
   }
+  c.inject("feedback:during");
   save(c, a);
-  await c.journal.append(
-    event(batch, "review", result.fallback ? "fallback" : a.reason ? "ask_human" : "send_back"),
-  );
   return a.reason ? "park" : "claim";
 }
 export async function record(c: Crew, batch: StoredBatch) {
@@ -164,7 +178,12 @@ export async function record(c: Crew, batch: StoredBatch) {
 
 export function actions(c: Crew, a: Active) {
   return {
-    dispatch: () => pick(c, a),
+    facts: () => facts(c, a),
+    dispatch_fallback: async () => {
+      await answers(c, a).pick(a.offers?.[0]?.batchId, "Annotate only the listed functions.", true);
+      if (!a.brief) throw new Error("No offered batches");
+      return "claim";
+    },
     claim: async () => {
       unwrap(await claimBatch(c, a));
       return "annotate";
@@ -185,7 +204,12 @@ export function actions(c: Crew, a: Active) {
       const result = unwrap(await mergeBatch(c, a));
       return result.batch.state === "published" ? route(c, a, result.decision) : "record";
     },
-    review: () => feedback(c, a),
+    review_facts: () => reviewFacts(c, a),
+    review_fallback: async () => {
+      await answers(c, a).review({ feedback: a.review?.reasons.join("\n") ?? "" }, true);
+      return "feedback";
+    },
+    feedback: () => feedback(c, a),
     park: async () => {
       unwrap(await parkBatch(c, a, a.reason ?? "Human decision required"));
       return "record";

@@ -1,8 +1,9 @@
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { acquireLock, readJournal, readTarget } from "@night-typist/adapters";
-import { report, start } from "./index.ts";
+import { acquireLock, Misconfiguration, readJournal, readShift } from "@night-typist/adapters";
+import { doctor } from "./doctor.ts";
+import { report, start } from "./night.ts";
 
 function number(value: string | undefined, defaultValue: number) {
   if (value === undefined) return defaultValue;
@@ -26,6 +27,10 @@ export async function main(
       "max-batches": { type: "string" },
     },
   });
+  if (command === "doctor" && values.config) {
+    const { fatal, failed } = await doctor(readShift(resolve(root, values.config)), root);
+    return fatal || failed.size ? 2 : 0;
+  }
   const id = values.shift ?? (command === "start" ? new Date().toISOString().slice(0, 10) : "");
   if (!/^[a-zA-Z0-9][\w.-]*$/.test(id)) throw new Error("Invalid shift id");
   const output = resolve(root, "runs", id),
@@ -42,7 +47,7 @@ export async function main(
     throw new Error("Expected start --config <file> or report --shift <id>");
   const local = values.local ?? false;
   if (local) console.log("Local mode: answers are recorded. No network or keys.");
-  const config = readTarget(resolve(root, values.config));
+  const config = readShift(resolve(root, values.config));
   const hours = number(values.hours, 7),
     limit = number(values["max-batches"], Number.MAX_SAFE_INTEGER);
   if (!Number.isSafeInteger(limit)) throw new Error("Invalid batch limit");
@@ -61,6 +66,6 @@ if (import.meta.main) {
     process.exitCode = await main(process.argv.slice(2), process.cwd(), controller.signal);
   } catch (error) {
     console.error(error instanceof Error ? error.message : "Shift failed");
-    process.exitCode = 1;
+    process.exitCode = error instanceof Misconfiguration ? 2 : 1;
   }
 }

@@ -6,7 +6,9 @@ import { processInspectionEnv } from "@night-typist/adapters";
 import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
 
 const steps = [
+  "facts",
   "dispatch",
+  "dispatch_fallback",
   "claim",
   "annotate",
   "certify",
@@ -15,16 +17,23 @@ const steps = [
   "await_gate",
   "judge_gate",
   "merge",
+  "review_facts",
   "review",
+  "review_fallback",
+  "feedback",
   "park",
   "record",
 ];
 const matrix = steps.flatMap((step) =>
   ["before", "during", "after"].map((point) => `${step}:${point}`),
 );
-function fixture() {
+function fixture(two = false) {
   const root = mkdtempSync(join(tmpdir(), "night-matrix-"));
-  const state = join(root, ".local", "matrix");
+  const state = join(root, ".local", "matrix", "boltons");
+  const config = join(root, "config.json");
+  const settings = JSON.parse(readFileSync(resolve("shifts/boltons.json"), "utf8"));
+  if (two) settings.targets.push({ ...settings.targets[0], name: "other" });
+  writeFileSync(config, JSON.stringify(settings));
   const output = join(root, "runs", "matrix");
   const read = (file: string) => readFileSync(file, "utf8");
   function run(crash: string, drain?: NodeJS.Signals) {
@@ -35,7 +44,7 @@ function fixture() {
         "start",
         "--local",
         "--config",
-        resolve("shifts/boltons.json"),
+        config,
         "--shift",
         "matrix",
       ],
@@ -136,8 +145,8 @@ describe("actual SIGKILL and cold start", () => {
     expect(await f.run(point)).toBe("SIGKILL");
     if (point === "checkpoint:during") {
       const path = join(f.state, "checkpoint.json");
-      expect(JSON.parse(f.read(path)).nextNodeIds).toEqual(["claim"]);
-      expect(JSON.parse(f.read(`${path}.tmp`)).nextNodeIds).toEqual(["annotate"]);
+      expect(JSON.parse(f.read(path)).nextNodeIds).toEqual(["dispatch"]);
+      expect(JSON.parse(f.read(`${path}.tmp`)).nextNodeIds).toEqual(["claim"]);
     }
     expect(await f.run(point)).toBeNull(); // the same hook is armed but must not fire twice
     expect(f.result()).toEqual(control);
@@ -157,6 +166,20 @@ describe("actual SIGKILL and cold start", () => {
     },
     60000,
   );
+  it("resumes the second library without repeating the first library's identical batches", async () => {
+    const f = fixture(true);
+    onTestFinished(f.cleanup);
+    expect(await f.run("other/merge:during")).toBe("SIGKILL");
+    expect(await f.run("other/merge:during")).toBeNull();
+    for (const path of [f.state, join(f.state, "../other")])
+      expect(JSON.parse(f.read(join(path, "effects.json")))).toMatchObject({
+        opens: control.opens,
+        merges: control.merges,
+        pushes: control.pushes,
+        runs: control.runs,
+      });
+    expect(f.read(join(f.output, "report.md"))).toContain("Merged: 4");
+  }, 60000);
   it("survives two lost receipts in a single batch", async () => {
     const f = night();
     for (const point of ["annotate:during", "merge:during"])

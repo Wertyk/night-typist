@@ -1,0 +1,57 @@
+{
+  "email": "Wertyk@users.noreply.github.com",
+  "targets": [
+    {
+      "name": "sqlparse",
+      "fork": "Wertyk/sqlparse",
+      "base": "master",
+      "project": "Wertyk_sqlparse",
+      "files": ["sqlparse/**/*.py"],
+      "tests": ["tests"],
+      "minPython": "3.10",
+      "maxFunctions": 3
+    },
+    {
+      "name": "toolz",
+      "fork": "Wertyk/toolz",
+      "base": "master",
+      "project": "Wertyk_toolz",
+      "files": ["toolz/*.py"],
+      "tests": ["toolz/tests"],
+      "minPython": "3.9",
+      "maxFunctions": 3
+    },
+    {
+      "name": "cachetools",
+      "fork": "Wertyk/cachetools",
+      "base": "master",
+      "project": "Wertyk_cachetools",
+      "files": ["src/cachetools/*.py"],
+      "tests": ["tests"],
+      "pythonPath": ["src"],
+      "minPython": "3.11",
+      "maxFunctions": 3
+    },
+    {
+      "name": "jmespath.py",
+      "fork": "Wertyk/jmespath.py",
+      "base": "develop",
+      "project": "Wertyk_jmespath.py",
+      "files": ["jmespath/*.py"],
+      "tests": ["tests"],
+      "minPython": "3.9",
+      "maxFunctions": 3
+    },
+    {
+      "name": "python-sortedcontainers",
+      "fork": "Wertyk/python-sortedcontainers",
+      "base": "master",
+      "project": "Wertyk_python-sortedcontainers",
+      "files": ["src/sortedcontainers/*.py"],
+      "tests": ["tests"],
+      "pythonPath": ["src"],
+      "minPython": "3.9",
+      "maxFunctions": 3
+    }
+  ]
+}

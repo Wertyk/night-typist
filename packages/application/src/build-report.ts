@@ -1,3 +1,4 @@
+import { hints } from "./hints.ts";
 import type { BatchStore, Journal, StoredBatch } from "./ports.ts";
 
 export type ReportLine = {
@@ -11,7 +12,10 @@ export type ReportData = {
   readonly needsDecision: readonly ReportLine[];
   readonly wentWrong: readonly ReportLine[];
   readonly crashesAndResumes: readonly ReportLine[];
+  readonly omitted?: readonly ReportLine[];
+  readonly alreadyDone?: readonly ReportLine[];
   readonly numbers: {
+    readonly typed?: number;
     readonly batches: number;
     readonly merged: number;
     readonly parked: number;
@@ -45,6 +49,8 @@ export async function buildReport(deps: BuildReportDeps): Promise<ReportData> {
   const needsDecision: ReportLine[] = [];
   const wentWrong: ReportLine[] = [];
 
+  let typed = 0;
+  const omitted: ReportLine[] = [];
   let mergedCount = 0;
   let parkedCount = 0;
   let attempts = 0;
@@ -52,6 +58,14 @@ export async function buildReport(deps: BuildReportDeps): Promise<ReportData> {
 
   for (const batch of batches) {
     attempts += batch.attempts.length;
+    const last = batch.attempts.at(-1);
+    if (last?.certificate?.verdict === "certified") {
+      const summary = hints(batch, last, last.certificate);
+      if (batch.state === "merged" && last.headSha === headSha(batch))
+        typed += summary.typed.length;
+      for (const text of summary.omitted)
+        omitted.push({ text, evidence: { file: batch.file, commit: last.certificate.headSha } });
+    }
     for (const attempt of batch.attempts) tokensUsed += attempt.tokensUsed;
     if (batch.state === "merged") {
       mergedCount += 1;
@@ -107,7 +121,12 @@ export async function buildReport(deps: BuildReportDeps): Promise<ReportData> {
     needsDecision,
     wentWrong,
     crashesAndResumes,
+    omitted,
+    alreadyDone: batches
+      .filter((b) => b.state === "already_done")
+      .map((b) => ({ text: b.file, evidence: { batch: b.batchId } })),
     numbers: {
+      typed,
       batches: batches.length,
       merged: mergedCount,
       parked: parkedCount,
