@@ -19,7 +19,7 @@ morning the maintainer reads one page: what changed, what needs them, what went 
 | Functions that got hints | 621; real values passed through 600 of them in the tests |
 | Versions refused by the Witness | 2, both sent back with the reason; one merged on the second try, the other was lost to housekeeping |
 | Hints that say `Any` | 637 of 1,561. That is the weak spot of night 1, see below |
-| Log | [`runs/night-1/`](runs/night-1): 2,978 events, `night-shift.log`, every certificate, the crew's own report |
+| Log | [`runs/night-1/`](runs/night-1): [`night-shift.log`](runs/night-1/night-shift.log) (2,978 lines, times in UTC: 14:59:27 to 21:59:17), `events.jsonl`, every certificate, the crew's own report |
 | Morning report | [`runs/night-1/morning/report.md`](runs/night-1/morning/report.md), rebuilt later with the current report code |
 
 Pull requests per fork: [sqlparse](https://github.com/Wertyk/sqlparse/pulls?q=is%3Apr+is%3Amerged), [toolz](https://github.com/Wertyk/toolz/pulls?q=is%3Apr+is%3Amerged),
