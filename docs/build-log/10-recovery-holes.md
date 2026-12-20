@@ -99,3 +99,23 @@ all end as they should. Omega's warning is gone, because its journal is there. T
 3. A batch parked by an unexpected error of the crew is tried once more at the end of its library, if there is time. Its first failure stays in the journal.
 
 Tests first, with a process that keeps writing into the directory, and a fetch that fails once. Then `pnpm check` once, `pnpm judge:plug --auto 8 --seed 6` once. Do not commit.
+
+## The token: not in a file, not in the keychain
+
+The plan was to move the crew's GitHub token from `.env` to the macOS keychain. Measured inside the Typist's sandbox (network and local IPC closed), with fake tokens:
+
+| Where the token is | A script in the Typist's worktree |
+|---|---|
+| `.env` in the crew's folder | reads it |
+| login keychain | finds the item with `security`, exactly as outside; an item stored with `security add-generic-password` is handed out without a question |
+| environment of the shift's process | `sysctl KERN_PROCARGS2`, `ps`, `lldb`, `lsof`: all refused, while the same script reads it outside the sandbox |
+
+So the keychain gives a feeling of safety and nothing else here. The token belongs in the memory of the shift and nowhere else:
+
+1. `bin/shift.sh` takes GITHUB_TOKEN from the environment, else asks for it on the terminal without echo, else, without a terminal, reads `.env` with the warning. Remove the keychain lookup and its advice.
+2. `bin/shift.sh --detach <config> [shift-id]`: asks for the token, then continues in the background, independent of the terminal (`nohup`, own process group, output in `.local/<shift>.out`), and prints the process id, the log to
+   follow and how to stop it. The token passes through the environment, never through arguments or a file.
+3. A restart after a crash keeps it in memory, as today. `doctor` warns about a token in `.env` and says: start with `bin/shift.sh --detach ...` and paste it, then delete the file.
+4. README: the two lines about it, with the table above in one sentence.
+
+Tests with a pseudo terminal for the question, with fake tokens; none of them may show up in the output, the log, `ps` arguments or a file.

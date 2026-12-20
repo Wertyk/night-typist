@@ -62,8 +62,8 @@ one invocation, and `tokenBudget` is optional in the config. SIGINT and SIGTERM 
 current step. On macOS `bin/shift.sh shifts/boltons.json [shift-id]` keeps the machine awake and
 restarts only crashes, with the original id. Do not remove private state while a shift is active.
 
-`bin/shift.sh` checks `GITHUB_TOKEN` in the environment, then macOS Keychain, then `.env` with a warning: the Typist can read that file.
-Run `security add-generic-password -U -s night-typist-forks -a "$USER" -w` to enter the token at the prompt, then remove it from `.env`.
+Run `bin/shift.sh --detach shifts/boltons.json [shift-id]` and paste `GITHUB_TOKEN` at the hidden prompt. An environment token takes precedence; only without a terminal does the script fall back to `.env` with a warning.
+Delete `.env` after migrating: in our tests the sandboxed Typist could read the file and retrieve the token from the macOS login keychain, but could not read the shift process’s environment.
 
 ## How this is built
 

@@ -31,9 +31,9 @@ function warnAboutTokenFile(root: string) {
   try {
     if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) return;
     const stored = parseEnv(readFileSync(file, "utf8")).GITHUB_TOKEN;
-    if (stored && stored === process.env.GITHUB_TOKEN)
+    if (stored)
       console.log(
-        'WARN GITHUB_TOKEN is in .env where the Typist could read it. Move it to Keychain, then remove it from .env: security add-generic-password -U -s night-typist-forks -a "$USER" -w',
+        "WARN GITHUB_TOKEN is in .env where the Typist could read it. Start with bin/shift.sh --detach <config> [shift-id], paste the token at the prompt, then delete .env.",
       );
   } catch {
     // An unreadable .env is not a prerequisite. Never log its contents or a parse error.
