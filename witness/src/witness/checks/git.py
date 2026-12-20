@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import re
 import subprocess
 import tarfile
 import tempfile
@@ -20,33 +21,53 @@ class ChangeEntry:
     old_path: str | None = None
 
 
+def _oid(value: str) -> str:
+    """Only full Git object ids can occupy revision slots in diff and archive."""
+    if not re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", value):
+        raise WitnessError("expected a full Git object id")
+    return value
+
+
 def head_sha(repo: Path) -> str:
     """Return the commit the checkout is on."""
 
-    proc = run(["git", "-C", str(repo), "rev-parse", "HEAD"])
+    proc = run(["git", "rev-parse", "HEAD"], cwd=str(repo))
     if proc.returncode != 0:
         raise WitnessError(f"`{repo}` is not a git repository: {proc.stderr.strip()}")
-    return proc.stdout.strip()
+    return _oid(proc.stdout.strip())
 
 
-def resolve_commit(repo: Path, revision: str) -> str:
-    """Resolve one Git revision, peeling annotated tags and rejecting non-commits."""
+def resolve_commit(repo: Path, revision: str, *, env: dict[str, str] | None = None) -> str:
+    """One batch record, never a command-line operand, even for an option-like ref."""
+    error = f"expected a commit for {revision!r}"
+    if not revision or any(c in revision for c in "\r\n\0"):
+        raise WitnessError(error)
 
-    def verify(spec: str) -> str:
-        proc = run(["git", "-C", str(repo), "rev-parse", "--verify", "--end-of-options", spec])
-        if proc.returncode != 0 or proc.stdout.startswith("^"):
-            raise WitnessError(f"expected a commit for {revision!r}: {proc.stderr.strip()}")
-        return proc.stdout.strip()
+    def lookup(spec: str) -> tuple[str, str]:
+        proc = run(
+            ["git", "cat-file", "--batch-check=%(objectname) %(objecttype)"],
+            cwd=str(repo),
+            env=env,
+            stdin=spec + "\n",
+        )
+        name, _, kind = proc.stdout.removesuffix("\n").partition(" ")
+        if proc.returncode or kind not in {"commit", "tag"}:
+            raise WitnessError(error)
+        return _oid(name), kind
 
-    # Resolve first: appending ^{commit} directly would change a :/message search.
-    oid = verify(revision)
-    return verify(f"{oid}^{{commit}}")
+    # Peel only after resolution: a suffix would change a :/message search.
+    oid, kind = lookup(revision)
+    if kind == "tag":
+        oid, kind = lookup(f"{oid}^{{commit}}")
+        if kind != "commit":
+            raise WitnessError(error)
+    return oid
 
 
 def ensure_clean(repo: Path) -> None:
     """Refuse to certify against a dirty checkout."""
 
-    proc = run(["git", "--no-optional-locks", "-C", str(repo), "status", "--porcelain"])
+    proc = run(["git", "--no-optional-locks", "status", "--porcelain"], cwd=str(repo))
     if proc.returncode != 0:
         raise WitnessError(f"could not read git status: {proc.stderr.strip()}")
     if proc.stdout.strip():
@@ -58,7 +79,7 @@ def ensure_clean(repo: Path) -> None:
 def tracked_files(repo: Path) -> list[str]:
     """List paths in the clean checkout, not ignored files or Git metadata."""
 
-    proc = run(["git", "-C", str(repo), "ls-files", "-z"])
+    proc = run(["git", "ls-files", "-z"], cwd=str(repo))
     if proc.returncode != 0:
         raise WitnessError(f"could not list tracked files: {proc.stderr.strip()}")
     return sorted(proc.stdout.split("\0")[:-1])
@@ -83,28 +104,24 @@ def diff_changes(repo: Path, base: str, head: str) -> list[ChangeEntry]:
     """List every path changed between ``base`` and ``head``, with its status."""
 
     name_status = run(
-        ["git", "-C", str(repo), "diff", "--name-status", "--find-renames", base, head]
+        ["git", "diff", "--name-status", "-z", "--find-renames", _oid(base), _oid(head), "--"],
+        cwd=str(repo),
     )
     if name_status.returncode != 0:
         raise WitnessError(f"git diff failed: {name_status.stderr.strip()}")
 
     entries: list[ChangeEntry] = []
-    for line in name_status.stdout.splitlines():
-        if not line.strip():
-            continue
-        parts = line.split("\t")
-        status = parts[0]
-        if status.startswith(("R", "C")):
-            entries.append(ChangeEntry(status=status, path=parts[2], old_path=parts[1]))
-        else:
-            entries.append(ChangeEntry(status=status, path=parts[1]))
+    fields = iter(name_status.stdout.split("\0")[:-1])
+    for status in fields:
+        old = next(fields) if status.startswith(("R", "C")) else None
+        entries.append(ChangeEntry(status=status, path=next(fields), old_path=old))
     return entries
 
 
 def mode_changes(repo: Path, base: str, head: str) -> list[str]:
     """Return paths whose file mode changed."""
 
-    summary = run(["git", "-C", str(repo), "diff", "--summary", base, head])
+    summary = run(["git", "diff", "--summary", _oid(base), _oid(head), "--"], cwd=str(repo))
     if summary.returncode != 0:
         raise WitnessError(f"git diff --summary failed: {summary.stderr.strip()}")
     paths: list[str] = []
@@ -117,16 +134,27 @@ def mode_changes(repo: Path, base: str, head: str) -> list[str]:
 def file_at(repo: Path, sha: str, path: str) -> bytes:
     """Read ``path`` as it exists in ``sha`` from the object database."""
 
+    if "\0" in path or "\0" in sha:
+        raise WitnessError("invalid Git blob name")
     proc = subprocess.run(
-        ["git", "-C", str(repo), "cat-file", "blob", f"{sha}:{path}"],
+        ["git", "cat-file", "--batch", "-Z"],
+        cwd=repo,
+        input=f"{sha}:{path}\0".encode(),
         capture_output=True,
         timeout=300,
         check=False,
     )
-    if proc.returncode != 0:
-        detail = proc.stderr.decode("utf-8", "replace").strip()
-        raise WitnessError(f"could not read {path} at {sha}: {detail}")
-    return proc.stdout
+    # Missing objects also exit zero. Require a single, complete binary blob.
+    header, _, payload = proc.stdout.partition(b"\0")
+    match = re.fullmatch(rb"[0-9a-f]{40}(?:[0-9a-f]{24})? blob (\d+)", header)
+    if (
+        proc.returncode
+        or not match
+        or not payload.endswith(b"\0")
+        or len(payload) != int(match[1]) + 1
+    ):
+        raise WitnessError(f"could not read {path} at {sha}")
+    return payload[:-1]
 
 
 def export_tree(repo: Path, sha: str, destination: Path) -> Path:
@@ -135,7 +163,8 @@ def export_tree(repo: Path, sha: str, destination: Path) -> Path:
     destination = destination.resolve()
     destination.mkdir(parents=True, exist_ok=True)
     proc = subprocess.run(
-        ["git", "-C", str(repo), "archive", "--format=tar", sha],
+        ["git", "archive", "--format=tar", _oid(sha)],
+        cwd=repo,
         capture_output=True,
         check=False,
     )

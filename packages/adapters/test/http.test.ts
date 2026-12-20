@@ -575,6 +575,8 @@ it("uses the observed remote lease, never embeds credentials and refuses a raced
   });
   const branch = "nt/mod";
   await forge.findBranch(branch);
+  await expect(forge.push(branch, "--help")).rejects.toThrow(/object id/i);
+  await forge.findBranch(branch);
   expect(await forge.push(branch, sha)).toEqual({ name: branch, headSha: sha });
   await forge.findBranch(branch);
   await expect(forge.push(branch, await commit())).rejects.toThrow();

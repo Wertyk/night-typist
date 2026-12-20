@@ -7,7 +7,6 @@ recorded instead of raised, so the tests behave exactly as they always do.
 
 from __future__ import annotations
 
-import argparse
 import contextlib
 import importlib
 import inspect
@@ -25,7 +24,7 @@ from witness.checks.git import resolve_inside
 from witness.checks.sources import module_name, source_roots
 from witness.errors import WitnessError
 
-# typeguard internals are version-sensitive; import lazily after the CLI is parsed.
+# typeguard internals are version-sensitive; import lazily for recorded runs.
 
 
 def _last_line(exc: BaseException) -> str:
@@ -186,17 +185,18 @@ def _pytest(tracker: _Tracker, tests: list[Path]) -> int:
 
     return pytest.main(
         [
-            *map(str, tests),
             # Don't load the Witness environment's pytest plugins into either run.
             # In particular, typeguard is already imported by the recorder; pytest
             # trying to rewrite it breaks projects that treat warnings as errors.
             "--disable-plugin-autoload",
             "--doctest-modules",
-            str(tracker.target),
             "-q",
             "--tb=no",
             "-p",
             "no:cacheprovider",
+            "--",
+            *map(str, tests),
+            str(tracker.target),
         ],
         plugins=[tracker],
     )
@@ -225,30 +225,23 @@ def _record(module: str, tests: list[Path], tracker: _Tracker, recorder: _Record
         recorder.stop()
 
 
-def run(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--repo", required=True)
-    parser.add_argument("--file", required=True)
-    parser.add_argument("--tests", action="append", required=True)
-    parser.add_argument("--python-path", action="append")
-    parser.add_argument("--plain", action="store_true")
-    args = parser.parse_args(argv)
-
-    repo = Path(args.repo).resolve()
-    tracker = _Tracker(resolve_inside(repo, args.file, "--file"))
-    tests = [resolve_inside(repo, path, "--tests") for path in args.tests]
-    roots = source_roots(repo, args.python_path or ["."])
+def run(*, file: str, tests: list[str], python_path: list[str], record: bool) -> int:
+    repo = Path.cwd()
+    tracker = _Tracker(resolve_inside(repo, file, "--file"))
+    if not tests:
+        raise WitnessError("expected a test selection")
+    selected = [resolve_inside(repo, path, "--tests") for path in tests]
+    roots = source_roots(repo, python_path or ["."])
     module = module_name(tracker.target, roots)
-    os.chdir(repo)
     sys.path[:0] = map(str, roots)
     os.environ["PYTHONPATH"] = os.pathsep.join(map(str, roots))
     output = io.StringIO()
-    recorder = None if args.plain else _Recorder(tracker)
+    recorder = _Recorder(tracker) if record else None
     with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
         if recorder is None:
-            exit_code = _pytest(tracker, tests)
+            exit_code = _pytest(tracker, selected)
         else:
-            exit_code = _record(module, tests, tracker, recorder)
+            exit_code = _record(module, selected, tracker, recorder)
 
     result = {
         "violations": recorder.violations if recorder else [],
@@ -263,7 +256,7 @@ def run(argv: list[str]) -> int:
 
 
 def main() -> None:
-    raise SystemExit(run(sys.argv[1:]))
+    raise SystemExit(run(**json.load(sys.stdin)))
 
 
 if __name__ == "__main__":

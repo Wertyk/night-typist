@@ -1,5 +1,5 @@
-import { accessSync, constants, statSync } from "node:fs";
-import { isAbsolute, resolve } from "node:path";
+import { accessSync, constants, lstatSync, realpathSync, statSync } from "node:fs";
+import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { z } from "zod";
 import { command, executable } from "../process.ts";
 
@@ -75,10 +75,42 @@ export async function managedPython(project: string, tmpdir: string) {
   }
 }
 
+function inside(base: string, target: string) {
+  const part = relative(base, target);
+  if (part === ".." || part.startsWith(`..${sep}`) || isAbsolute(part))
+    throw new Error("Path outside checkout");
+}
+
+// Keep the logical name for Git, but check existing ancestors too: deleted
+// files and paths in a historical checkout need not exist in this one.
+export function checkoutPath(repo: string, name: string) {
+  const root = resolve(repo);
+  const path = resolve(root, name);
+  inside(root, path);
+  let parent = path;
+  while (parent !== root && !lstatSync(parent, { throwIfNoEntry: false })) parent = dirname(parent);
+  if (parent !== root) inside(realpathSync(root), realpathSync(parent));
+  return path;
+}
+
+export function selectionFlags(repo: string, roots: string[] = [], tests: string | string[] = []) {
+  return [
+    ...[tests].flat().flatMap((t) => ["--tests", checkoutPath(repo, t)]),
+    ...(roots.length === 1 && roots[0] === "."
+      ? []
+      : roots.flatMap((p) => ["--python-path", checkoutPath(repo, p)])),
+  ];
+}
+
+// Globs are patterns, not filesystem operands: keep them checkout-relative.
+export function fileGlobs(patterns: string | string[]) {
+  return [patterns].flat().flatMap((p) => (p.startsWith("-") ? [`--files=${p}`] : ["--files", p]));
+}
+
 export function pythonFlags(options: PythonOptions, paths = options[surveyedPython]) {
   return [
     ...(options.staticOnlyPython ?? []).flatMap((v) => ["--static-only", v]),
-    ...Object.entries<string>(paths ?? {}).flatMap(([v, path]) => [
+    ...Object.entries<string>(interpreters.parse(paths ?? {})).flatMap(([v, path]) => [
       "--interpreter",
       `${v}=${path}`,
     ]),

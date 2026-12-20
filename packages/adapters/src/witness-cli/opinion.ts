@@ -4,6 +4,7 @@ import type { Opinion } from "@night-typist/application";
 import { z } from "zod";
 import type { Target } from "../config.ts";
 import { command } from "../process.ts";
+import { checkoutPath, fileGlobs, selectionFlags } from "./python.ts";
 
 const verdict = z.enum(["same", "wider", "narrower", "different", "gave_up", "open", "missing"]);
 const sha = z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i);
@@ -53,7 +54,7 @@ export async function compareStubs(
 ) {
   const pin = target.stubs;
   if (!pin) throw new Error("Missing stub pin");
-  const folder = join(root, ".local", "stubs");
+  const folder = resolve(root, ".local", "stubs");
   mkdirSync(folder, { recursive: true });
   const dir = mkdtempSync(join(folder, `${target.name}-`));
   const requirements = join(dir, "requirements.txt");
@@ -76,21 +77,25 @@ export async function compareStubs(
   const text = await run([
     "run",
     "--project",
-    target.witnessProject,
+    resolve(target.witnessProject),
+    "--",
     "witness",
     "compare",
     "--repo",
-    repo,
+    resolve(repo),
     "--base",
-    base,
+    sha.parse(base),
     "--head",
-    head,
+    sha.parse(head),
     "--stubs",
     dir,
     "--min-python",
     target.minPython,
-    ...target.files.flatMap((p) => ["--files", p]),
-    ...target.pythonPath.filter((p) => p !== ".").flatMap((p) => ["--python-path", p]),
+    ...fileGlobs(target.files),
+    ...selectionFlags(
+      repo,
+      target.pythonPath.filter((p) => p !== "."),
+    ),
   ]);
   const data = readOpinion(JSON.parse(text));
   if (
@@ -108,15 +113,16 @@ export async function mergedHints(repo: string, file: string, head: string) {
   const text = await run([
     "run",
     "--project",
-    "witness",
+    resolve("witness"),
+    "--",
     "witness",
     "hints",
     "--repo",
-    repo,
+    resolve(repo),
     "--head",
     sha.parse(head),
     "--file",
-    file,
+    checkoutPath(repo, file),
   ]);
   const data = delta.parse(JSON.parse(text));
   return {

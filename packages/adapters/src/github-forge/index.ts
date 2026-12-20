@@ -2,7 +2,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import type { Forge, PullRequest } from "@night-typist/application";
 import { z } from "zod";
 import { Ambiguous, HttpFailure, Misconfiguration, requestJson } from "../failures.ts";
-import { remoteGit } from "../git-workbench/index.ts";
+import { gitObjectId, remoteGit } from "../git-workbench/index.ts";
 
 const ref = z.object({ sha: z.string() });
 const prSchema = z.object({
@@ -131,12 +131,14 @@ export function githubForge({
       validateBranch(name);
       const expected = leases.get(name);
       if (expected === undefined) throw new Error("No observed lease");
+      gitObjectId(headSha);
       leases.delete(name);
       await remoteGit(
         repo,
         token,
         "push",
         `--force-with-lease=refs/heads/${name}:${expected}`,
+        "--",
         "origin",
         `${headSha}:refs/heads/${name}`,
       );
