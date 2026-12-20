@@ -7,7 +7,7 @@ import { main } from "../src/cli.ts";
 import { doctor, preflight } from "../src/doctor.ts";
 import { ShiftEnded } from "../src/outages.ts";
 
-function fixture() {
+function fixture(profileName = "Sonar way comprehensive") {
   const root = mkdtempSync(join(tmpdir(), "doctor-"));
   onTestFinished(() => {
     vi.unstubAllEnvs();
@@ -27,7 +27,7 @@ function fixture() {
   };
   const sha = "a".repeat(40);
   const http = vi.fn(async (url: string, init: RequestInit) => {
-    const path = new URL(url).pathname;
+    const { pathname: path, searchParams } = new URL(url);
     const headers = new Headers(init.headers);
     expect(headers.has("Authorization")).toBe(url.includes("api.github.com"));
     if (path.endsWith("/api/chat")) {
@@ -47,14 +47,23 @@ function fixture() {
         permissions: { push: checks.rights, pull: true },
         allow_squash_merge: true,
       });
-    if (path.endsWith("components/show"))
-      return Response.json({ component: { key: checks.project ? "Wertyk_boltons" : "other" } });
-    if (path.endsWith("qualityprofiles/search"))
+    if (path.endsWith("components/show")) {
+      expect(searchParams.get("component")).toBe("Wertyk_boltons");
+      return Response.json({
+        component: { key: checks.project ? "Wertyk_boltons" : "other", organization: "night-crew" },
+      });
+    }
+    if (path.endsWith("qualityprofiles/search")) {
+      if (searchParams.get("organization") !== "night-crew")
+        return new Response(null, { status: 400 });
+      expect(searchParams.get("project")).toBe("Wertyk_boltons");
+      expect(searchParams.get("language")).toBe("py");
       return Response.json({
         profiles: checks.profile
-          ? [{ language: "py", name: "Python rules", activeRuleCount: 100 }]
+          ? [{ language: "py", name: profileName, activeRuleCount: 100 }]
           : [],
       });
+    }
     if (path.endsWith("project_analyses/search"))
       return Response.json({ analyses: [{ revision: checks.analysed ? sha : "previous" }] });
     throw new Error("unexpected probe");
@@ -99,7 +108,7 @@ it("doctor checks the pinned base, permissions, profile and local prerequisites 
     "rights",
     "master",
     "Wertyk_boltons",
-    "Python rules",
+    "OK boltons quality profile: Sonar way comprehensive",
     "analysed",
     "Ollama",
     "tirion 1.0",
@@ -110,9 +119,18 @@ it("doctor checks the pinned base, permissions, profile and local prerequisites 
     expect(lines).toContain(term);
   expect(lines).not.toContain("sentinel");
   expect(f.http.mock.calls.filter(([, init]) => init.method === "POST")).toHaveLength(1);
+  expect(f.http.mock.calls.filter(([url]) => url.includes("components/show"))).toHaveLength(1);
   expect(f.command()).toContain("survey");
   expect(f.command()).not.toContain("push");
 });
+it.each(["Sonar way core", "Sonar way comprehensive copy"])(
+  "fails on %s and names the required Python profile",
+  async (name) => {
+    const f = fixture(name);
+    expect(await main(["doctor", "--config", f.path], f.root)).toBe(2);
+    expect(f.lines()).toMatch(/FAIL boltons quality profile: .*Sonar way comprehensive/);
+  },
+);
 it("preflights once and excludes only targets whose checks failed without editing the original config", async () => {
   const f = fixture();
   f.config.targets.push({ name: "broken", error: "Missing fork" });

@@ -121,17 +121,22 @@ export function prerequisites(
 export function projectChecks({ project, base }: Target) {
   const get = (path: string, params: Record<string, string>) =>
     requestJson("SonarQube", `https://sonarcloud.io/api/${path}?${new URLSearchParams(params)}`);
+  let organization: string | undefined;
   return {
     async project() {
       const data = await get("components/show", { component: project });
-      requireCheck(
-        z.object({ component: z.object({ key: z.literal(project) }) }).safeParse(data).success,
-        "Project not found.",
-      );
+      const result = z
+        .object({
+          component: z.object({ key: z.literal(project), organization: z.string().trim().min(1) }),
+        })
+        .safeParse(data);
+      if (!result.success) throw new Misconfiguration("Project or organization not found.");
+      organization = result.data.component.organization;
       return project;
     },
     async profile() {
-      const data = await get("qualityprofiles/search", { project, language: "py" });
+      if (!organization) throw new Misconfiguration("Missing SonarQube project organization.");
+      const data = await get("qualityprofiles/search", { project, organization, language: "py" });
       const profile = z
         .object({
           profiles: z.array(
@@ -144,7 +149,11 @@ export function projectChecks({ project, base }: Target) {
         })
         .parse(data)
         .profiles.find((p) => p.language === "py" && p.activeRuleCount !== 0);
-      if (!profile) throw new Misconfiguration("No active Python quality profile.");
+      const required = "Sonar way comprehensive";
+      if (profile?.name !== required)
+        throw new Misconfiguration(
+          `Python type hints require "${required}"; found ${profile ? `"${profile.name}"` : "no active Python profile"}.`,
+        );
       return profile.name;
     },
     async analysed(sha: string) {
