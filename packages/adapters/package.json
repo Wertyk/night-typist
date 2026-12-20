@@ -1,0 +1,17 @@
+{
+  "name": "@night-typist/adapters",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@future-agi/omega-core": "catalog:",
+    "@night-typist/application": "workspace:*",
+    "@night-typist/domain": "workspace:*"
+  },
+  "engines": {
+    "node": ">=26"
+  }
+}

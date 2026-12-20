@@ -1,0 +1,20 @@
+packages:
+  - packages/*
+  - apps/*
+
+# Shared versions. Every package resolves these through the catalog, so a layer
+# cannot pull a different version of a tool than the rest of the workspace.
+catalog:
+  "@biomejs/biome": 2.6.11
+  "@future-agi/omega-core": 1.8.3
+  "@types/node": 26.6.12
+  "@vitest/coverage-v8": 5.1.2
+  typescript: 7.1.2
+  vitest: 5.1.2
+  zod: 4.6.7
+
+# pnpm 12 holds back versions younger than a day; Omega ships several times a
+# day, so its scope is exempt. Nothing else is: every other version is either
+# older than a day or deliberately pinned.
+minimumReleaseAgeExclude:
+  - "@future-agi/*"
