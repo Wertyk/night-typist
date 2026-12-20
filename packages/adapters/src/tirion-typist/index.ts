@@ -108,7 +108,7 @@ export function processInspectionEnv(): Record<string, string> {
   const { TIRION_PS_SOCKET, TIRION_PS_KEY } = process.env;
   return TIRION_PS_SOCKET && TIRION_PS_KEY ? { TIRION_PS_SOCKET, TIRION_PS_KEY } : {};
 }
-export async function stopTypist(state: string, tree: Worktree) {
+export async function stopTypist(state: string, tree: Worktree, stopped?: (path: string) => void) {
   const file = pidFile(state, tree);
   if (!existsSync(file)) return;
   const pid = Number(readFileSync(file, "utf8"));
@@ -125,6 +125,7 @@ export async function stopTypist(state: string, tree: Worktree) {
   try {
     if (!(await ours())) return;
     process.kill(pid, "SIGTERM");
+    stopped?.(tree.path);
     for (let i = 0; i < 10; i++) {
       await wait(100);
       if (!(await ours())) return;
@@ -143,58 +144,80 @@ export function tirionTypist(state: string, options: RoomOptions = defaultRoom):
     async run(brief, tree) {
       const file = pidFile(state, tree);
       const { hooks, env, home } = await room(state, tree.path, options);
-      const timeoutMs = 600000;
-      const profile = createShellSubagentProfile({
-        id: "typist",
-        name: "Typist",
-        command: "/bin/sh",
-        args: [
-          join(root, "bin/typist.sh"),
-          file,
-          "--in-process",
-          "--cd",
-          tree.path,
-          "--prompt",
-          "-",
-          "--format",
-          "result-json",
-          "--prompt-permission-mode",
-          "fail-on-ask",
-          "--no-subagents",
-          "--no-memory-auto-save",
-          "--max-model-requests",
-          "40",
-          "--timeout",
-          "600",
-          "--hooks-config",
-          hooks,
-        ],
-        env,
-        timeoutMs,
-      });
-      const sandbox = new LocalSandbox({
-        mode: "local",
-        root: tree.path,
-        inheritEnv: false,
-        timeoutMs,
-      });
-      const supervisor = new SubagentSupervisor();
       try {
-        const job = await supervisor.start({
-          task: "Add type annotations",
-          profile,
-          sandbox,
-          stdin: brief,
-          timeoutMs,
-        });
-        const { result, error } = await supervisor.wait(job.id);
-        if (!result) throw new Error(error ?? "Typist failed to start");
+        const result = await superviseTypist(
+          state,
+          tree,
+          brief,
+          "/bin/sh",
+          [
+            join(root, "bin/typist.sh"),
+            file,
+            "--in-process",
+            "--cd",
+            tree.path,
+            "--prompt",
+            "-",
+            "--format",
+            "result-json",
+            "--prompt-permission-mode",
+            "fail-on-ask",
+            "--no-subagents",
+            "--no-memory-auto-save",
+            "--max-model-requests",
+            "40",
+            "--timeout",
+            "600",
+            "--hooks-config",
+            hooks,
+          ],
+          env,
+        );
         return parseResult(result.exitCode, result.stdout, result.stderr);
       } finally {
-        supervisor.dispose();
-        await stopTypist(state, tree);
         rmSync(home, { recursive: true, force: true });
       }
     },
   };
+}
+
+export async function superviseTypist(
+  state: string,
+  tree: Worktree,
+  stdin: string,
+  command: string,
+  args: string[],
+  env: Record<string, string>,
+) {
+  const timeoutMs = 600000;
+  const profile = createShellSubagentProfile({
+    id: "typist",
+    name: "Typist",
+    command,
+    args,
+    env,
+    timeoutMs,
+  });
+  const sandbox = new LocalSandbox({
+    mode: "local",
+    root: tree.path,
+    inheritEnv: false,
+    timeoutMs,
+  });
+  const supervisor = new SubagentSupervisor();
+  try {
+    const job = await supervisor.start({
+      task: "Add type annotations",
+      profile,
+      sandbox,
+      stdin,
+      timeoutMs,
+    });
+    const { result, error } = await supervisor.wait(job.id);
+    if (!result) throw new Error(error ?? "Typist failed to start");
+    return result;
+  } finally {
+    supervisor.dispose();
+    await stopTypist(state, tree);
+  }
 }

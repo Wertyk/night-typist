@@ -695,21 +695,26 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="witness")
     subparsers = parser.add_subparsers(dest="command", required=True)
     certify_parser = subparsers.add_parser("certify", help="certify one file change")
-    certify_parser.add_argument("--repo", required=True)
-    certify_parser.add_argument("--base", required=True)
-    certify_parser.add_argument("--head", required=True)
+    compare_parser = subparsers.add_parser("compare", help="compare new hints with published stubs")
+    compare_parser.add_argument("--stubs", type=Path, required=True)
+    for command in (certify_parser, compare_parser):
+        command.add_argument("--repo", required=True)
+        command.add_argument("--base", required=True)
+        command.add_argument("--head", required=True)
     preview_parser = subparsers.add_parser("preview", help="judge uncommitted changes on a copy")
     preview_parser.add_argument("--repo", default=".")
     preview_parser.add_argument("--base", default="HEAD")
+    for command in (certify_parser, preview_parser, compare_parser):
+        command.add_argument("--min-python", type=_parse_min_python, default=(3, 7))
     for command in (certify_parser, preview_parser):
         command.add_argument("--file", required=True)
-        command.add_argument("--min-python", type=_parse_min_python, default=(3, 7))
         command.add_argument(
             "--tests", action="append", help="test path (repeatable; default: tests)"
         )
     survey_parser = subparsers.add_parser("survey", help="list functions in the checked-out commit")
     survey_parser.add_argument("--repo", required=True)
-    survey_parser.add_argument("--files", action="append", required=True, metavar="GLOB")
+    for command in (survey_parser, compare_parser):
+        command.add_argument("--files", action="append", required=True, metavar="GLOB")
     survey_parser.add_argument(
         "--tests", action="append", help="validate a test path without running it (repeatable)"
     )
@@ -733,6 +738,7 @@ def build_parser() -> argparse.ArgumentParser:
             metavar="3.x",
             help="apply static rules but waive the import pair for this Python (repeatable)",
         )
+    for command in (certify_parser, preview_parser, survey_parser, compare_parser):
         command.add_argument(
             "--python-path", action="append", help="source root (repeatable; default: .)"
         )
@@ -744,6 +750,20 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
+        if args.command == "compare":
+            from witness.compare import compare_hints
+
+            report = compare_hints(
+                Path(args.repo),
+                args.base,
+                args.head,
+                args.files,
+                args.stubs,
+                args.python_path or ["."],
+                args.min_python,
+            )
+            print(json.dumps(report, indent=2))
+            return 0
         if args.command == "survey":
             matrix = None
             if args.min_python or args.interpreter or args.static_only:

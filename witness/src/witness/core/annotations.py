@@ -99,6 +99,14 @@ def _all_parameters(args: ast.arguments) -> list[ast.arg]:
     return params
 
 
+def signature(node: Function) -> dict[str, ast.expr | None]:
+    """All signature places, including unannotated ones, in declaration order."""
+
+    return {arg.arg: arg.annotation for arg in _all_parameters(node.args)} | {
+        "return": node.returns
+    }
+
+
 def functions(tree: ast.Module, *, nested: bool = True) -> list[tuple[str, Function]]:
     """Keep Python qualnames even inside control-flow blocks."""
 

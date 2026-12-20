@@ -34,3 +34,4 @@ venv/
 
 # Trial shifts stay private; nights are added on purpose
 runs/trial-*/
+runs/judge/

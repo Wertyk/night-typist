@@ -29,6 +29,20 @@ def head_sha(repo: Path) -> str:
     return proc.stdout.strip()
 
 
+def resolve_commit(repo: Path, revision: str) -> str:
+    """Resolve one Git revision, peeling annotated tags and rejecting non-commits."""
+
+    def verify(spec: str) -> str:
+        proc = run(["git", "-C", str(repo), "rev-parse", "--verify", "--end-of-options", spec])
+        if proc.returncode != 0 or proc.stdout.startswith("^"):
+            raise WitnessError(f"expected a commit for {revision!r}: {proc.stderr.strip()}")
+        return proc.stdout.strip()
+
+    # Resolve first: appending ^{commit} directly would change a :/message search.
+    oid = verify(revision)
+    return verify(f"{oid}^{{commit}}")
+
+
 def ensure_clean(repo: Path) -> None:
     """Refuse to certify against a dirty checkout."""
 

@@ -11,7 +11,7 @@ const paths = z
       .refine((p) => !p.startsWith("/") && !p.split("/").includes("..")),
   )
   .nonempty();
-const target = z
+export const recordedTarget = z
   .object({
     name: z.string().regex(/^[a-zA-Z0-9][\w.-]*$/),
     fork: z.string().regex(/^[\w.-]+\/[\w.-]+$/),
@@ -23,13 +23,6 @@ const target = z
     minPython: pythonVersion,
     staticOnlyPython: z.array(pythonVersion).optional(),
     maxFunctions: z.number().int().min(1).max(5),
-    email: z
-      .string()
-      .regex(/^[\w.+-]+@users\.noreply\.github\.com$/)
-      .default("Wertyk@users.noreply.github.com"),
-    gateTimeoutMs: z.number().int().positive().default(300000),
-    recordings: z.string().optional(),
-    witnessProject: z.string().default("witness"),
   })
   .refine(
     ({ minPython, staticOnlyPython }) =>
@@ -37,6 +30,15 @@ const target = z
       staticOnlyPython.every((v) => Number(v.slice(2)) >= Number(minPython.slice(2))),
     { path: ["staticOnlyPython"], message: "Must be within the promised Python versions" },
   );
+const target = recordedTarget.safeExtend({
+  email: z
+    .string()
+    .regex(/^[\w.+-]+@users\.noreply\.github\.com$/)
+    .default("Wertyk@users.noreply.github.com"),
+  gateTimeoutMs: z.number().int().positive().default(300000),
+  recordings: z.string().optional(),
+  witnessProject: z.string().default("witness"),
+});
 export type Target = z.infer<typeof target> & PythonOptions;
 export type ShiftConfig = {
   tokenBudget: number;

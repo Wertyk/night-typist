@@ -38,11 +38,16 @@ jobs:
           enable-cache: true
           python-version: "3.14"
 
+      - name: Secure the uv directory for the judge
+        run: |
+          uv_path=$(readlink -f "$(command -v uv)")
+          chmod go-w "$(dirname "$uv_path")"
+
       - name: Install Node dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Install Witness import test interpreters
-        run: uv python install 3.11 3.12 3.13 3.14
+      - name: Install Witness interpreters for the tests and judge replay
+        run: uv python install 3.10 3.11 3.12 3.13 3.14
 
       - name: Install Python dependencies
         working-directory: witness
@@ -51,6 +56,8 @@ jobs:
       - name: Check everything
         run: pnpm check:all
 
+      - name: Pull the plug on a recorded shift
+        run: pnpm judge:plug --auto 4 --seed 7
       - name: Authenticate with SonarQube
         uses: SonarSource/sonarqube-auth-action@b372e2c2930aadfcc4f4399446da1e12772709ad # v1.2.0
 

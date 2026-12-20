@@ -7,7 +7,7 @@ import { remoteGit } from "./git-workbench/index.ts";
 import { githubForge } from "./github-forge/index.ts";
 import { command } from "./process.ts";
 import { witnessCli } from "./witness-cli/index.ts";
-import { type Interpreters, surveyedPython } from "./witness-cli/python.ts";
+import { type Interpreters, missingPython, surveyedPython } from "./witness-cli/python.ts";
 
 function requireCheck(ok: unknown, reason: string) {
   if (!ok) throw new Misconfiguration(reason);
@@ -52,12 +52,7 @@ function checkInterpreters(
   const available = paths ? Object.keys(paths) : survey.availableVersions;
   // The CLI has checked the range. Cross-check any returned inventory before pinning it.
   if (!available) return;
-  const missing = [];
-  for (let minor = Number(target.minPython.slice(2)); minor <= 14; minor++) {
-    const version = `3.${minor}`;
-    if (!available.includes(version) && !target.staticOnlyPython?.includes(version))
-      missing.push(version);
-  }
+  const missing = missingPython(target, available);
   requireCheck(!missing.length, `Missing Python interpreter for ${missing.join(", ")}.`);
   if (paths) target[surveyedPython] = paths;
 }

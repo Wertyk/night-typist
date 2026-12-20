@@ -49,8 +49,9 @@ def interpreters() -> dict[str, str]:
         paths: dict[str, str] = {}
         for entry in json.loads(raw):
             if entry["implementation"] == "cpython" and entry["variant"] == "default":
-                path = Path(entry["path"])
-                if path.is_absolute() and path.is_file() and os.access(path, os.X_OK):
+                # uv displays paths below its working directory as relative (e.g. a local HOME).
+                path = Path(entry["path"]).absolute()
+                if path.is_file() and os.access(path, os.X_OK):
                     paths.setdefault(entry["version"].rsplit(".", 1)[0], str(path))
         return {key: paths[key] for key in _SUPPORTED if key in paths}
     except OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError:

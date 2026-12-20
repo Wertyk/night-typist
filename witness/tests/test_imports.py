@@ -38,6 +38,20 @@ def test_no_uv_no_evidence(monkeypatch: pytest.MonkeyPatch) -> None:
     assert interpreters() == {}
 
 
+def test_uv_paths_relative_to_the_working_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from witness.checks.imports import interpreters
+
+    monkeypatch.chdir(tmp_path)
+    binary = tmp_path / "managed python"
+    binary.touch(mode=0o700)
+    entry = {"implementation": "cpython", "variant": "default", "version": "3.14.1"}
+    inventory = [{**entry, "path": path} for path in ("absent", ".", binary.name)]
+    monkeypatch.setattr(subprocess, "check_output", lambda *a, **kw: json.dumps(inventory))
+    assert interpreters() == {"3.14": str(binary.absolute())}
+
+
 def test_failed_probe_is_not_a_matching_error(tmp_path: Path) -> None:
     from witness.checks.imports import compare_imports
 

@@ -44,6 +44,40 @@ def test_linked_paths(linked: tuple[Path, str, str], capsys: pytest.CaptureFixtu
     assert capsys.readouterr().out.startswith("CERTIFIED\n")
 
 
+def test_compare_linked_paths(
+    linked: tuple[Path, str, str], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, base, head = linked
+    stubs = tmp_path / "actual stubs"
+    info = stubs / "demo-1.dist-info"
+    info.mkdir(parents=True)
+    (info / "METADATA").write_text("Name: demo\nVersion: 1\n")
+    (stubs / "demo.pyi").write_text("def f(x: int) -> int: ...\n")
+    alias = tmp_path / "linked stubs"
+    alias.symlink_to(stubs, target_is_directory=True)
+    args = [
+        "compare",
+        "--repo",
+        str(repo),
+        "--base",
+        base,
+        "--head",
+        head,
+        "--files",
+        "demo.py",
+        "--python-path",
+        ".",
+        "--stubs",
+        str(alias),
+    ]
+    assert main(args) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert [(row["place"], row["verdict"]) for row in report["places"]] == [
+        ("x", "same"),
+        ("return", "same"),
+    ]
+
+
 def test_compare_exports(linked: tuple[Path, str, str]) -> None:
     repo, base, head = linked
     with tempfile.TemporaryDirectory() as temp:

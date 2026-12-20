@@ -2,31 +2,38 @@
 
 A night crew that adds type hints to legacy Python, one small pull request at a time, and proves that nothing but the annotations changed.
 
-Built with Tirion, run on Omega, gated by SonarQube Cloud. Work in progress for the Night Shift hackathon (December 17-23, 2026).
+## Pull the plug yourself
 
-## Run a recorded shift
-
-With Node 26 and `pnpm install --frozen-lockfile`:
+With Node 26+, pnpm, Git and uv, no keys or model needed:
 
 ```bash
-node apps/night-shift/src/cli.ts start --local --config shifts/boltons.json --shift rehearsal
-node apps/night-shift/src/cli.ts report --shift rehearsal
+pnpm install
+pnpm judge:plug   # press Ctrl+C while the Typist is editing, or use the printed kill -9 command
+pnpm judge:plug   # resume, then let it finish
 ```
 
-This needs neither credentials nor a network. The Omega workflow runs against a private bare
-Git remote, scripted agents, and the edits and verdicts in `shifts/recorded.json`. Expect two
-merges and two hand-offs in seven attempts, including one availability pause. Inspect
-`runs/rehearsal/` for the public evidence and `.local/rehearsal/boltons/effects.json` for the counts.
-A config can supply another `recordings` path. Each shift copies its answers once.
+This is a **local replay**, not a live shift. The Witness runs the bundled library's tests, so
+use only a recording you trust. Before replay, the judge uses uv to install missing CPython
+versions for the import checks (3.10–3.14 for the bundled recording, about 30 MB each).
+It skips versions marked `staticOnlyPython`. The first run also downloads Python packages.
 
-For example, set `NIGHT_TYPIST_CRASH_AT=merge:during` on a **new** local shift. The process
-kills itself after the merge but before its ledger receipt. Repeat the command with the same
-shift id to recover. Each `step:before`, `step:during` or `step:after` fires once per shift.
-`push:during` and `base:during` stop between a bare Git ref change and its file-service count.
-`open_pr:during`, `checkpoint:during` and `typist:during` target the PR opening, checkpoint
-replacement and a live orphan respectively. `pnpm check:all` exercises these in subprocesses.
-Omega warns that a workflow tool may run again on resume. This is intentional: the application
-checks its SQLite receipts and reconciles missing ones with Git and the forge before acting.
+| Real, on your machine                                     | Recorded or replaced                                       |
+| --------------------------------------------------------- | ---------------------------------------------------------- |
+| Omega workflow, checkpoints and supervised Typist process | Dispatcher selections, Reviewer answers and Typist patches |
+| Witness: AST proof, mypy, pytest and runtime recorder     | SonarQube decisions and issues                             |
+| Git clone, worktrees, commits, pushes and squash merges   | A private bare repository and a PR log instead of GitHub   |
+
+Watch `annotate`, `certify`, `publish` or `merge`. Ctrl+C kills the shift immediately, without
+a graceful shutdown. Restart to see which batches and steps are already saved. An interrupted
+edit can cost another Typist run; **pushes, pull requests and merges should show zero repeats**.
+The totals come from the writer, Git and the local forge, not the crew's own receipts.
+
+`pnpm judge:plug --fresh` starts over. A completed run starts over automatically. For a repeatable
+experiment, `pnpm judge:plug --auto 4 --seed 7` starts fresh and a parent process kills and
+restarts the shift four times. Inspect `runs/judge/` and `.local/judge/` for the evidence.
+The [recording](shifts/judge/recording.json) links the original PRs. This snapshot retained
+Dispatcher picks but not their wording; its briefs restate the selected functions.
+See [local shifts](docs/local-shift.md) for recording instructions and the fast scripted version.
 
 ## Run a live shift
 
@@ -46,7 +53,7 @@ otherwise it checks a disposable commit. Live starts run `doctor` first. It chec
 fork permissions, the Python profile and base revision, a base survey, model and machine readiness
 (including at least 1 GiB free). It never pushes a probe change.
 
-`shifts/night-1.json` lists five targets in order. Each has a separate clone, ledger and checkpoint
+`shifts/night-1.json` lists six targets in order. Each has a separate clone, ledger and checkpoint
 under `.local/<shift>/<name>/`. The journal, report, deadline and token budget are shared. A
 misconfigured library is reported and skipped. A global setup failure or no usable library exits
 with 2, five consecutive unexpected failures with 1. Network outages retry without parking work.
@@ -77,6 +84,8 @@ This is not a proof for untested inputs, external consumers or arbitrary reflect
 Python networking, but neither the probes nor the test runner are a security sandbox.
 
 ## How this is built
+
+Built with Tirion, run on Omega, gated by SonarQube Cloud. Work in progress for the Night Shift hackathon (December 17-23, 2026).
 
 Tirion is the main tool and writes all the code. Claude Code writes the briefs in
 [`docs/build-log`](docs/build-log) and reviews and tests the result. The models run through Ollama

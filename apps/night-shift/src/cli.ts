@@ -1,9 +1,17 @@
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { acquireLock, Misconfiguration, readJournal, readShift } from "@night-typist/adapters";
+import {
+  acquireLock,
+  Misconfiguration,
+  readJournal,
+  readJson,
+  readShift,
+  recordShift,
+} from "@night-typist/adapters";
 import { doctor } from "./doctor.ts";
 import { report, start } from "./night.ts";
+import { banner } from "./replay.ts";
 
 function number(value: string | undefined, defaultValue: number) {
   if (value === undefined) return defaultValue;
@@ -11,12 +19,59 @@ function number(value: string | undefined, defaultValue: number) {
   if (!Number.isFinite(n) || n <= 0) throw new Error("Expected a positive number");
   return n;
 }
+function localBanner(config: ReturnType<typeof readShift>, root: string, state: string) {
+  const bundled = config.targets.some((t) => {
+    if (!("recordings" in t) || !t.recordings) return false;
+    const cached = join(state, t.name, "answers.json");
+    const path = existsSync(cached) ? cached : resolve(root, t.recordings);
+    return !Array.isArray(readJson(path));
+  });
+  return bundled ? banner.join("\n") : "Local mode: answers are recorded. No network or keys.";
+}
+function rebuild(output: string) {
+  if (!existsSync(join(output, "events.jsonl"))) throw new Error("Unknown shift");
+  const { events } = readJournal(output);
+  const summary = events.findLast((e) => e.step === "summary")?.evidence.report;
+  if (!summary) throw new Error("Shift has no completed report");
+  report(output, JSON.parse(summary));
+  return 0;
+}
+function shiftId(id: string) {
+  if (!/^[a-zA-Z0-9][\w.-]*$/.test(id)) throw new Error("Invalid shift id");
+  return id;
+}
+async function recordCommand(args: string[], root: string) {
+  const { values } = parseArgs({
+    args,
+    options: {
+      shift: { type: "string" },
+      config: { type: "string" },
+      target: { type: "string" },
+      batches: { type: "string" },
+      out: { type: "string" },
+    },
+  });
+  if (!values.shift || !values.target || !values.batches || !values.out)
+    throw new Error(
+      "Expected record --shift <id> --target <name> --batches <ids> --out <directory>",
+    );
+  await recordShift({
+    root,
+    id: shiftId(values.shift),
+    name: values.target,
+    ids: values.batches.split(","),
+    out: resolve(root, values.out),
+    config: values.config,
+  });
+  return 0;
+}
 export async function main(
   argv: string[],
   root = process.cwd(),
   signal = new AbortController().signal,
 ) {
   const [command, ...args] = argv;
+  if (command === "record") return recordCommand(args, root);
   const { values } = parseArgs({
     args,
     options: {
@@ -33,23 +88,17 @@ export async function main(
     });
     return fatal || failed.size ? 2 : 0;
   }
-  const id = values.shift ?? (command === "start" ? new Date().toISOString().slice(0, 10) : "");
-  if (!/^[a-zA-Z0-9][\w.-]*$/.test(id)) throw new Error("Invalid shift id");
+  const id = shiftId(
+    values.shift ?? (command === "start" ? new Date().toISOString().slice(0, 10) : ""),
+  );
   const output = resolve(root, "runs", id),
     state = resolve(root, ".local", id);
-  if (command === "report") {
-    if (!existsSync(join(output, "events.jsonl"))) throw new Error("Unknown shift");
-    const { events } = readJournal(output);
-    const summary = events.findLast((e) => e.step === "summary")?.evidence.report;
-    if (!summary) throw new Error("Shift has no completed report");
-    report(output, JSON.parse(summary));
-    return 0;
-  }
+  if (command === "report") return rebuild(output);
   if (command !== "start" || !values.config)
     throw new Error("Expected start --config <file> or report --shift <id>");
   const local = values.local ?? false;
-  if (local) console.log("Local mode: answers are recorded. No network or keys.");
   const config = readShift(resolve(root, values.config));
+  if (local) console.log(localBanner(config, root, state));
   const hours = number(values.hours, 7),
     limit = number(values["max-batches"], Number.MAX_SAFE_INTEGER);
   if (!Number.isSafeInteger(limit)) throw new Error("Invalid batch limit");
