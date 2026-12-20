@@ -117,6 +117,7 @@ function fixture(profileName = "Sonar way comprehensive") {
     writeFileSync(join(root, name), `#!/bin/sh\necho "$*" >> '${trace}'\necho '${text}'`, {
       mode: 0o755,
     });
+  stub("security", "fake-keychain");
   stub("git", sha);
   stub("tirion", "tirion 1.0");
   stub("pmset", "AC Power");
@@ -144,6 +145,35 @@ function fixture(profileName = "Sonar way comprehensive") {
     config: readShift(path),
   };
 }
+it("warns about the active token in the crew's .env without showing it or executing the file", async () => {
+  const f = fixture();
+  writeFileSync(join(f.root, ".env"), `OTHER=$(exit 42)\nexport GITHUB_TOKEN="sentinel" # fork`);
+  expect(await main(["doctor", "--config", f.path], f.root)).toBe(0);
+  const warning = f
+    .lines()
+    .split("\n")
+    .find((line) => /WARN.*\.env/.test(line));
+  expect(warning).toMatch(/Typist.*read/i);
+  expect(warning).toContain('security add-generic-password -U -s night-typist-forks -a "$USER" -w');
+  expect(f.lines()).not.toContain("sentinel");
+});
+it("checks the crew folder, not the preflight scratch directory, for the token", async () => {
+  const f = fixture();
+  const crewRoot = mkdtempSync(join(f.root, "crew-"));
+  writeFileSync(join(crewRoot, ".env"), "GITHUB_TOKEN=sentinel\n");
+  await preflight(f.config, f.root, async (_key, probe) => probe(), { crewRoot });
+  expect(f.lines()).toContain("night-typist-forks");
+  expect(f.command()).not.toContain("sentinel");
+});
+it("does not attribute an environment token to an unrelated or commented assignment", async () => {
+  const f = fixture();
+  writeFileSync(
+    join(f.root, ".env"),
+    "# GITHUB_TOKEN=sentinel\nOTHER=sentinel\nGITHUB_TOKEN=different",
+  );
+  expect(await main(["doctor", "--config", f.path], f.root)).toBe(0);
+  expect(f.lines()).not.toMatch(/sentinel|night-typist-forks/);
+});
 it("doctor checks the pinned base, permissions, profile and local prerequisites without writes to the fork", async () => {
   const f = fixture();
   expect(await main(["doctor", "--config", f.path], f.root)).toBe(0);

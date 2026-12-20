@@ -1,4 +1,4 @@
-import { fork, spawnSync } from "node:child_process";
+import { fork } from "node:child_process";
 import { randomInt } from "node:crypto";
 import { once } from "node:events";
 import { join, resolve } from "node:path";
@@ -10,8 +10,9 @@ import {
   type Recording,
   readRecording,
 } from "@night-typist/adapters";
+import { command } from "@night-typist/adapters/process";
 import { shiftEvent } from "./crew.ts";
-import { localTime, observe, track } from "./judge-evidence.ts";
+import { judgeTemp, localTime, observe, track } from "./judge-evidence.ts";
 import { audit, expected, key, type Point, schedule } from "./judge-proof.ts";
 import { start } from "./night.ts";
 
@@ -25,23 +26,15 @@ export function requirements(node: number, uv: boolean) {
   if (!uv) return "Install uv (brew install uv or pipx install uv).";
   return null;
 }
-function environment() {
-  return { PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR };
-}
-function prepare() {
-  const env = environment();
-  const missing = requirements(
-    Number.parseInt(process.versions.node, 10),
-    spawnSync("uv", ["--version"], { env }).status === 0,
-  );
+async function prepare(root: string) {
+  const env = { TMPDIR: judgeTemp(root) };
+  const version = await command("uv", ["--version"], witnessProject, env);
+  if (version.refused) throw new Error(version.stderr);
+  const missing = requirements(Number.parseInt(process.versions.node, 10), version.code === 0);
   if (missing) throw new Error(missing);
   console.log("Preparing the Witness (uv sync --frozen). The first run downloads Python packages.");
-  const sync = spawnSync("uv", ["sync", "--frozen"], {
-    cwd: witnessProject,
-    env,
-    encoding: "utf8",
-  });
-  if (sync.status !== 0) throw new Error(`Witness setup failed: ${sync.stderr.trim()}`);
+  const sync = await command("uv", ["sync", "--frozen"], witnessProject, env, 0);
+  if (sync.code !== 0) throw new Error(`Witness setup failed: ${sync.stderr.trim()}`);
 }
 function integer(value: string, min: number) {
   const n = Number(value);
@@ -53,11 +46,17 @@ async function childRun(root: string, fresh: boolean, cut?: Point & { delay: num
   const child = fork(join(import.meta.dirname, "judge.ts"), fresh ? ["--fresh"] : [], {
     cwd: root,
     execArgv: [],
-    env: { ...environment(), ...processInspectionEnv(), JUDGE_WORKER: "1" },
+    env: {
+      PATH: process.env.PATH,
+      HOME: process.env.HOME,
+      TMPDIR: judgeTemp(root),
+      ...processInspectionEnv(),
+      JUDGE_WORKER: "1",
+    },
   });
   let timer: NodeJS.Timeout | undefined;
   child.on("message", (p: Point) => {
-    if (!timer && cut && p.step === cut.step && key(p) === key(cut)) {
+    if (!timer && p.step === cut?.step && key(p) === key(cut)) {
       timer = setTimeout(() => {
         child.kill("SIGKILL");
       }, cut.delay);
@@ -122,7 +121,7 @@ export async function judge(args: string[], root = process.cwd()) {
     console.log(
       `Pull the plug: Ctrl+C in this window or kill -9 ${process.pid} from another. No cleanup. Restart with pnpm judge:plug.`,
     );
-  if (!process.send || !process.env.JUDGE_WORKER) prepare();
+  if (!process.send || !process.env.JUDGE_WORKER) await prepare(root);
   const file = resolve(root, "shifts/judge/recording.json"),
     data = readRecording(file);
   console.log(`Replay of ${data.shift}, ${data.target.fork} (${data.startedAt.slice(0, 10)}).`);

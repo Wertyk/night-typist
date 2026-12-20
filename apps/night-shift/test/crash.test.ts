@@ -93,7 +93,9 @@ function fixture(two = false) {
       .filter((e) => e.step === "record")
       .map((e) => [e.batch, e.attempt, e.outcome]);
     expect(readdirSync(join(state, "trees"))).toEqual([]);
-    expect(read(join(output, "report.md"))).toContain("Merged: 2");
+    expect(read(join(output, "ledger.md"))).toContain("Merged: 2");
+    for (const page of ["report.md", "report.html"])
+      expect(read(join(output, page))).toContain("2 merged pull requests");
     return { pushes, opens, merges, runs, records };
   }
   return {
@@ -155,7 +157,7 @@ describe("actual SIGKILL and cold start", () => {
     }
     expect(await f.run(point)).toBeNull(); // the same hook is armed but must not fire twice
     expect(f.result()).toEqual(control);
-    const report = f.read(join(f.output, "report.md"));
+    const report = f.read(join(f.output, "ledger.md"));
     expect(report).toContain("resumed");
     expect(report).not.toContain("checkpoint_set_aside");
   });
@@ -184,9 +186,12 @@ describe("actual SIGKILL and cold start", () => {
       } finally {
         store.close();
       }
-      const report = f.read(join(f.output, "report.md"));
-      expect(report).toContain("Merged: 1");
-      expect(report).toContain("shift_end");
+      const ledger = f.read(join(f.output, "ledger.md"));
+      expect(ledger).toContain("Merged: 1");
+      expect(ledger).toContain("Shift ended: shift_end");
+      const page = f.read(join(f.output, "report.md"));
+      expect(page).toContain("1 merged pull request");
+      expect(page).toContain("Time was up");
       expect(JSON.parse(f.read(join(f.state, "effects.json"))).merges).toHaveLength(1);
     },
     30000,
@@ -249,14 +254,15 @@ describe("actual SIGKILL and cold start", () => {
       for (const field of ["runs", "opens", "merges", "pushes"])
         expect(effects[field]).toHaveLength(1);
     }
-    expect(f.read(join(f.output, "report.md"))).toContain("Merged: 2");
+    expect(f.read(join(f.output, "ledger.md"))).toContain("Merged: 2");
+    expect(f.read(join(f.output, "report.md"))).toContain("2 merged pull requests");
   }, 30000);
   it.each(["SIGTERM", "SIGINT"] as const)(
     "drains on %s and resumes without losing a step",
     async (signal) => {
       const f = night();
       expect(await f.run("", signal)).toBeNull();
-      expect(f.read(join(f.output, "report.md"))).toContain("interrupted");
+      expect(f.read(join(f.output, "ledger.md"))).toContain("interrupted");
       expect(readdirSync(join(f.state, "trees"))).toEqual([]);
       expect(await f.run("")).toBeNull();
       expect(f.result()).toEqual(control);
@@ -283,7 +289,7 @@ describe("actual SIGKILL and cold start", () => {
         pushes: control.pushes,
         runs: control.runs,
       });
-    expect(f.read(join(f.output, "report.md"))).toContain("Merged: 4");
+    expect(f.read(join(f.output, "ledger.md"))).toContain("Merged: 4");
   }, 60000);
   it("finishes a published batch before revisiting a deferred gate, then follows configured order", async () => {
     const f = fixture(true);
@@ -308,7 +314,7 @@ describe("actual SIGKILL and cold start", () => {
       .filter((e) => e.step === "record")
       .map((e) => e.evidence.target);
     expect(recorded).toEqual(["other", "boltons", "last"]);
-    const report = f.read(join(f.output, "report.md"));
+    const report = f.read(join(f.output, "ledger.md"));
     expect(report).toContain("Merged: 3");
     expect(report).toContain("Tokens used: 30");
     expect(report.indexOf("## boltons")).toBeLessThan(report.indexOf("## other"));
@@ -327,7 +333,7 @@ describe("actual SIGKILL and cold start", () => {
     writeFileSync(f.config, JSON.stringify(settings));
     expect(await f.run("other/publish:after")).toBe("SIGKILL");
     expect(await f.run("")).toBeNull();
-    const report = f.read(join(f.output, "report.md"));
+    const report = f.read(join(f.output, "ledger.md"));
     for (const text of ["Merged: 2", "Tokens used: 20", "Shift ended: token_budget"])
       expect(report).toContain(text);
     expect(report).not.toContain("Not started");

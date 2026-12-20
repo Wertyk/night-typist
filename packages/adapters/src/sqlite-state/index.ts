@@ -27,16 +27,39 @@ export function acquireLock(dir: string) {
   }
 }
 
+function batchesFrom(db: DatabaseSync): StoredBatch[] {
+  return db
+    .prepare("SELECT data FROM batches ORDER BY rowid")
+    .all()
+    .map((row) => JSON.parse(String(row.data)));
+}
+function metadata(db: DatabaseSync) {
+  return function get<T>(key: string): T | null {
+    const row = db.prepare("SELECT data FROM meta WHERE key=?").get(key);
+    return row ? JSON.parse(String(row.data)) : null;
+  };
+}
+// A report can run alongside the writer. It must not initialize a new store,
+// take the shift lock or repair a log which is still being appended to.
+export function readShiftState<T>(
+  dir: string,
+  read: (get: ReturnType<typeof metadata>, batches: () => StoredBatch[]) => T,
+) {
+  const db = new DatabaseSync(join(dir, "state.sqlite"), { readOnly: true });
+  try {
+    db.exec("BEGIN");
+    return read(metadata(db), () => batchesFrom(db));
+  } finally {
+    db.close();
+  }
+}
 export function sqliteState(dir: string) {
   const db = new DatabaseSync(join(dir, "state.sqlite"));
   db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
    CREATE TABLE IF NOT EXISTS batches(id TEXT PRIMARY KEY, data TEXT NOT NULL);
    CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, data TEXT NOT NULL);
    CREATE TABLE IF NOT EXISTS ledger(key TEXT PRIMARY KEY, receipt TEXT);`);
-  function get<T>(key: string): T | null {
-    const row = db.prepare("SELECT data FROM meta WHERE key=?").get(key);
-    return row ? JSON.parse(String(row.data)) : null;
-  }
+  const get = metadata(db);
   function put(key: string, value: unknown) {
     db.prepare("INSERT OR REPLACE INTO meta VALUES (?,?)").run(key, JSON.stringify(value));
   }
@@ -67,10 +90,7 @@ export function sqliteState(dir: string) {
       if (!result.changes) throw new Error(`Unknown batch ${batch.batchId}`);
     },
     async list(): Promise<StoredBatch[]> {
-      return db
-        .prepare("SELECT data FROM batches ORDER BY rowid")
-        .all()
-        .map((row) => JSON.parse(String(row.data)));
+      return batchesFrom(db);
     },
     async lookup(key: string) {
       const row = db.prepare("SELECT receipt FROM ledger WHERE key=?").get(key);

@@ -1,10 +1,8 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import {
-  atomicWrite,
   fileJournal,
   Misconfiguration,
-  publicText,
   type ShiftConfig,
   sqliteState,
   sweepTemporary,
@@ -12,8 +10,8 @@ import {
 } from "@night-typist/adapters";
 import {
   type Journal,
+  type MorningFacts,
   type ReportData,
-  renderReport,
   reportSnapshot,
 } from "@night-typist/application";
 import type { Active } from "./actions.ts";
@@ -21,6 +19,7 @@ import { createCrew, type ShiftOptions, shiftEvent } from "./crew.ts";
 import { preflight } from "./doctor.ts";
 import { type Phase, type Progress, runTarget } from "./index.ts";
 import { hash } from "./local.ts";
+import { finishMorning, snapshot } from "./morning.ts";
 import { retryOutages, ShiftEnded } from "./outages.ts";
 
 export type NightOptions = Omit<ShiftOptions, "config"> & { config: ShiftConfig };
@@ -33,33 +32,6 @@ function scoped(journal: Journal, target: string): Journal {
       return (await journal.list()).filter((e) => e.evidence.target === target);
     },
   };
-}
-export function report(output: string, summary: Summary) {
-  let merged = 0,
-    parked = 0,
-    attempts = 0,
-    tokensUsed = 0,
-    typed = 0;
-  const sections = summary.parts.map(({ name, data, error }) => {
-    if (!data) {
-      const detail = error ? `misconfigured: ${error}` : "Not started";
-      return `## ${name}\n\n${detail}\n`;
-    }
-    const n = data.numbers;
-    merged += n.merged;
-    parked += n.parked;
-    attempts += n.attempts;
-    tokensUsed += n.tokensUsed;
-    typed += n.typed ?? 0;
-    return renderReport(data)
-      .replace("# Night shift report", `## ${name}`)
-      .replaceAll("\n## ", "\n### ");
-  });
-  const header = `# Night shift report\n\n- Merged: ${merged}\n- Parked (need a decision): ${parked}\n- Functions typed: ${typed}\n- Attempts: ${attempts}\n- Tokens used: ${tokensUsed}\n- Shift ended: ${summary.endReason}\n`;
-  atomicWrite(join(output, "report.md"), publicText(output, [header, ...sections].join("\n")));
-  console.log(
-    `${merged} merged, ${parked} parked, ${attempts} attempts, ${tokensUsed} tokens. End: ${summary.endReason}`,
-  );
 }
 async function library(
   options: NightOptions,
@@ -169,7 +141,7 @@ async function preflightQueue(
     config,
     state,
     retryOutages(journal, signal, () => deadline),
-    { signal, deadline, journal },
+    { signal, deadline, journal, crewRoot: join(state, "../..") },
   );
   // Revisit entries point to the original target. Match by its configuration
   // slot, not its name (a duplicate name is itself a configuration error).
@@ -237,14 +209,29 @@ export async function start(options: NightOptions) {
     const deadline = common.get<number>("deadline") ?? Date.now() + options.hours * 3600000;
     common.put("deadline", deadline);
     const journal = fileJournal(output);
+    const pending = common.get<MorningFacts>("finishing");
+    if (pending) return await finishMorning(output, pending, common, journal, local);
     await sweepTemporary(state, /^\.doctor-[a-zA-Z0-9]{6}$/, journal);
+    const starts = (await journal.list()).some((e) => e.step === "start_shift");
+    const targets = config.targets.map((t) =>
+      "project" in t ? { name: t.name, project: t.project } : { name: t.name },
+    );
+    await journal.append(
+      shiftEvent("start_shift", starts ? "resumed" : "started", {
+        targets: JSON.stringify(targets),
+        zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      }),
+    );
     const progress = { tokens: 0, tokenBudget: config.tokenBudget, completed: 0, common };
     const summary = await runNight(options, progress, journal, deadline);
-    await journal.append(shiftEvent("end_shift", summary.endReason));
-    await journal.append(shiftEvent("summary", "reported", { report: JSON.stringify(summary) }));
-    report(output, summary);
-    if (summary.endReason === "misconfigured") return 2;
-    return summary.endReason === "unexpected_errors" ? 1 : 0;
+    const errors = summary.parts.flatMap((p) =>
+      p.error ? [{ name: p.name, error: p.error }] : [],
+    );
+    await journal.append(
+      shiftEvent("end_shift", summary.endReason, { errors: JSON.stringify(errors) }),
+    );
+    const { facts } = snapshot(output, state, options.id);
+    return await finishMorning(output, facts, common, journal, local);
   } finally {
     common.close();
   }

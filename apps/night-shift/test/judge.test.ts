@@ -1,14 +1,17 @@
 import {
+  chmodSync,
   copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
+  statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { delimiter, join, relative, resolve } from "node:path";
 import { git, readJson, readRecording, writeJson } from "@night-typist/adapters";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { track } from "../src/judge-evidence.ts";
@@ -107,6 +110,7 @@ function fixture() {
   copyFileSync(resolve("shifts/judge/base.bundle"), join(dir, "base.bundle"));
   writeJson(join(dir, "recording.json"), take);
   onTestFinished(() => {
+    vi.unstubAllEnvs();
     vi.restoreAllMocks();
     rmSync(root, { recursive: true, force: true });
   });
@@ -158,20 +162,112 @@ it("does not delete unrelated data, resume with a different recording or need th
   expect(existsSync(state)).toBe(false);
 });
 
-it("checks uv before touching judge state and reports a failed frozen install", async () => {
+it("distinguishes a refused uv from a missing one before touching judge state", async () => {
   const { root, state } = fixture();
   vi.stubEnv("PATH", root);
-  onTestFinished(() => {
-    vi.unstubAllEnvs();
-  });
   await expect(judge([], root)).rejects.toThrow(/Install uv/);
+  const uv = join(root, "uv");
+  writeFileSync(uv, "#!/bin/sh\nexit 1");
+  chmodSync(uv, 0o777);
+  await expect(judge([], root)).rejects.toThrow(`${uv} is writable by everybody`);
+  expect(existsSync(state)).toBe(false);
+});
+
+it("accepts a group-writable uv and bin directory and reports a failed frozen install", async () => {
+  const { root, state } = fixture();
+  const bin = join(root, ".local/bin"),
+    uv = join(bin, "uv");
+  mkdirSync(bin, { recursive: true });
+  vi.stubEnv("PATH", bin);
+  writeFileSync(
+    uv,
+    '#!/bin/sh\nif [ "$1" = --version ]; then exit 0; fi\necho unavailable >&2\nexit 1\n',
+  );
+  chmodSync(bin, 0o775);
+  chmodSync(uv, 0o775);
+  await expect(judge([], root)).rejects.toThrow("Witness setup failed: unavailable");
+  expect(existsSync(state)).toBe(false);
+});
+
+it("uses a private judge directory for both uv calls, never the caller's TMPDIR", async () => {
+  const { root } = fixture();
+  const log = join(root, "tmpdirs");
+  vi.stubEnv("TMPDIR", root);
+  vi.stubEnv("PATH", root);
   writeFileSync(
     join(root, "uv"),
-    '#!/bin/sh\nif [ "$1" = --version ]; then exit 0; fi\necho unavailable >&2\nexit 1\n',
+    `#!/bin/sh
+  echo "$TMPDIR" >> '${log}'
+  if [ "$1" = --version ]; then exit 0; fi
+  echo 'setup stopped' >&2
+  exit 1`,
     { mode: 0o755 },
   );
-  await expect(judge([], root)).rejects.toThrow(/unavailable/);
-  expect(existsSync(state)).toBe(false);
+  await expect(judge([], root)).rejects.toThrow(/setup stopped/);
+  const dirs = readFileSync(log, "utf8").trim().split("\n");
+  expect(dirs).toHaveLength(2);
+  for (const dir of dirs) {
+    expect(dir.startsWith(join(root, ".local/judge/"))).toBe(true);
+    expect(statSync(dir).mode & 0o777).toBe(0o700);
+  }
+});
+
+it("refuses an existing public or symlinked judge temp directory", async () => {
+  const { root } = fixture();
+  const tmp = join(root, ".local/judge/.tmp");
+  vi.stubEnv("PATH", root);
+  mkdirSync(tmp, { recursive: true });
+  chmodSync(tmp, 0o755);
+  await expect(judge([], root)).rejects.toThrow(/private/i);
+  rmSync(tmp, { recursive: true });
+  symlinkSync(root, tmp);
+  await expect(judge([], root)).rejects.toThrow(/private/i);
+});
+
+it("skips unsafe PATH entries for uv and the synchronous Git edit, including in a worktree", async () => {
+  const { root } = fixture();
+  const bin = join(root, ".local/bin"),
+    shared = join(root, "shared"),
+    writable = join(root, "writable"),
+    rel = join(root, "relative");
+  mkdirSync(bin, { recursive: true, mode: 0o755 });
+  for (const dir of [shared, writable, rel]) {
+    mkdirSync(dir);
+    for (const tool of ["uv", "git"]) {
+      writeFileSync(join(dir, tool), `#!/bin/sh\necho unsafe >> '${root}/unsafe'\nexit 1`, {
+        mode: 0o755,
+      });
+    }
+  }
+  chmodSync(shared, 0o777);
+  for (const tool of ["uv", "git"]) chmodSync(join(writable, tool), 0o777);
+  vi.stubEnv(
+    "PATH",
+    ["", "relative", relative(process.cwd(), rel), shared, writable, bin].join(delimiter),
+  );
+  const uv = join(root, "installed-uv");
+  writeFileSync(
+    uv,
+    `#!/bin/sh
+  if [ "$1" = --version ]; then exit 0; fi
+  echo 'safe uv' >&2
+  exit 1`,
+    { mode: 0o755 },
+  );
+  symlinkSync(uv, join(bin, "uv"));
+  writeFileSync(
+    join(bin, "git"),
+    `#!/bin/sh\necho "$*" > '${root}/git-args'\n/bin/cat > '${root}/patch'`,
+    { mode: 0o755 },
+  );
+  await expect(judge([], root)).rejects.toThrow(/safe uv/);
+  await applyEdit(
+    [join(root, "pid"), join(root, "receipt"), root],
+    JSON.stringify({ file: "missing.py", patch: "edit" }),
+  );
+  expect(readFileSync(join(root, "git-args"), "utf8").trim()).toBe("apply --index -");
+  expect(readFileSync(join(root, "patch"), "utf8")).toBe("edit");
+  expect(existsSync(join(root, "unsafe"))).toBe(false);
 });
 
 it("keeps completed batches, recognises a cut only after a writer starts, and stops even without ps", async () => {

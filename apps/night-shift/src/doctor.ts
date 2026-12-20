@@ -1,4 +1,7 @@
+import { lstatSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
+import { parseEnv } from "node:util";
 import {
   Misconfiguration,
   prerequisites,
@@ -23,7 +26,22 @@ function needBase(): never {
   throw new Misconfiguration("Missing base commit.");
 }
 
+function warnAboutTokenFile(root: string) {
+  const file = join(root, ".env");
+  try {
+    if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) return;
+    const stored = parseEnv(readFileSync(file, "utf8")).GITHUB_TOKEN;
+    if (stored && stored === process.env.GITHUB_TOKEN)
+      console.log(
+        'WARN GITHUB_TOKEN is in .env where the Typist could read it. Move it to Keychain, then remove it from .env: security add-generic-password -U -s night-typist-forks -a "$USER" -w',
+      );
+  } catch {
+    // An unreadable .env is not a prerequisite. Never log its contents or a parse error.
+  }
+}
+
 type Timing = {
+  crewRoot?: string;
   journal?: Journal;
   deadline?: number;
   signal?: AbortSignal;
@@ -93,6 +111,7 @@ export async function doctor(
       return "";
     }
   }
+  warnAboutTokenFile(system.crewRoot ?? root);
   await check("GitHub token", checks.token);
   await check("Ollama", checks.ollama);
   await check("Tirion version", checks.tirion);

@@ -60,7 +60,10 @@ A shift id defaults to the UTC start date. Reuse it with the same configuration 
 use a new id for a fresh plan. `--hours` is measured from the first start, `--max-batches` caps
 one invocation, and `tokenBudget` is optional in the config. SIGINT and SIGTERM drain the
 current step. On macOS `bin/shift.sh shifts/boltons.json [shift-id]` keeps the machine awake and
-restarts only crashes, with the original id. It reads `GITHUB_TOKEN` from `.env` if not set. Do not remove private state while a shift is active.
+restarts only crashes, with the original id. Do not remove private state while a shift is active.
+
+`bin/shift.sh` checks `GITHUB_TOKEN` in the environment, then macOS Keychain, then `.env` with a warning: the Typist can read that file.
+Run `security add-generic-password -U -s night-typist-forks -a "$USER" -w` to enter the token at the prompt, then remove it from `.env`.
 
 ## How this is built
 

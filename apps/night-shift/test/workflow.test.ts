@@ -323,11 +323,13 @@ it("retains specific explanations through a lost annotation receipt and never re
   await op.annotate();
   expect((await batch()).attempts[0]?.omissions).toEqual({ f: "No valid hint" });
   expect(c.typist.run).toHaveBeenCalledOnce();
-  active.review = { attempt: 1, reasons: ["wrong"], diff: "+bad" };
+  const signature = `f(${Array.from({ length: 25 }, (_, i) => `arg${i}: int`).join(", ")}) -> str`;
+  active.review = { attempt: 1, reasons: ["wrong"], diff: `+def ${signature}:\n+    pass` };
   const handler = agents.answers(c, active);
   expect(await handler.review({ feedback: " " })).toMatchObject({ accepted: false });
   expect(await handler.review({ feedback: "fix this" })).toMatchObject({ accepted: true });
   expect(await handler.review({ question: "override?" })).toMatchObject({ accepted: false });
+  expect((await c.journal.list()).at(-1)?.evidence.signatures).toBe(signature);
   await op.feedback();
   await op.feedback();
   expect(active.attempt).toBe(2);
@@ -893,7 +895,11 @@ it("retries a dropped fetch after a squash merge without another PUT or lookup",
     writeFileSync(
       shim,
       `#!/bin/sh
-if [ "$1" = fetch ]; then mv "$0" "$0.used"; echo 'connection reset by peer' >&2; exit 128; fi
+if [ "$1" = fetch ] && [ ! -e "$0.used" ]; then
+  touch "$0.used"
+  echo 'connection reset by peer' >&2
+  exit 128
+fi
 PATH="\${PATH#*:}" exec git "$@"`,
       { mode: 0o755 },
     );

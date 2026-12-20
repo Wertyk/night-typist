@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import fs from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { expect, it, onTestFinished, vi } from "vitest";
 import {
@@ -243,6 +243,14 @@ it("charges only uncached input and output from Tirion's recorded turn, never th
     usage: { input: 150464, cached: 0, output: 7522 },
   });
 });
+it("keeps the complete omission reason for the ledger, not the rest of the model reply", () => {
+  const reason = `${"The caller expects an index. ".repeat(12)}Changing that would change the code.`;
+  const reply = {
+    outcome: { status: "completed" },
+    final_text: `OMITTED C.f: ${reason}\nNot evidence`,
+  };
+  expect(parseResult(0, JSON.stringify(reply), "")).toMatchObject({ omissions: { "C.f": reason } });
+});
 it("handles status, limits, usage and malformed replies without exposing model text", () => {
   expect(
     parseResult(1, '{"error":"usage_limit","retry_after_ms":4200,"cost":{"total_tokens":3}}', ""),
@@ -264,6 +272,13 @@ it("handles status, limits, usage and malformed replies without exposing model t
       "",
     ),
   ).toMatchObject({ kind: "complete", tokensUsed: 9 });
+});
+it("closes local IPC and the network but still allows the worktree checker", () => {
+  const config = readFileSync(resolve("config/typist.toml"), "utf8");
+  const section = (name: string) => config.split(`[${name}]`)[1]?.split(/^\[/m)[0];
+  expect(section("permissions.shell_sandbox")).toMatch(/^local_ipc\s*=\s*"closed"$/m);
+  expect(section("access_profiles.typist")).toMatch(/^network\s*=\s*"deny"$/m);
+  expect(section("permissions")).toContain("Bash(./.typist/check *)");
 });
 it("isolates the Typist, blocks questions and previews by absolute path without staging the checker", async () => {
   const { state, tree, base } = await repo();

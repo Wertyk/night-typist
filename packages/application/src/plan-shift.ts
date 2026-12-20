@@ -54,6 +54,11 @@ export type PlanShiftValue = {
   readonly parked: number;
 };
 
+export function openingCounts(survey: Survey) {
+  const functions = survey.files.flatMap((file) => file.functions);
+  return { before: functions.filter((fn) => fn.annotated).length, total: functions.length };
+}
+
 export async function planShift(
   deps: PlanShiftDeps,
   options: PlanShiftOptions,
@@ -105,7 +110,11 @@ export async function planShift(
   const startedAt = deps.clock.now();
   const planned = plan.value.batches.length;
   const parked = plan.value.parked.length;
-  await deps.store.savePlan({ id: shiftId, startedAt, planned, parked }, stored);
+  const opening = openingCounts(survey);
+  await deps.store.savePlan(
+    { id: shiftId, startedAt, planned, parked, survey: opening, baseSha: survey.sha },
+    stored,
+  );
   await deps.journal.append({
     type: "shift",
     batch: null,
@@ -117,6 +126,9 @@ export async function planShift(
       planned: String(planned),
       parked: String(parked),
       at: startedAt,
+      baseSha: survey.sha,
+      before: String(opening.before),
+      total: String(opening.total),
     },
   });
 

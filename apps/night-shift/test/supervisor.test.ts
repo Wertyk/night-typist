@@ -1,12 +1,25 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { expect, it, onTestFinished } from "vitest";
 
+function fakeSecurity(dir: string, answer = "exit 44") {
+  writeFileSync(
+    join(dir, "security"),
+    `#!/bin/bash
+[[ -z "$GITHUB_TOKEN" ]] || exit 3
+echo "$*" >> lookups
+echo 'private diagnostic' >&2
+${answer}`,
+    { mode: 0o755 },
+  );
+}
+
 it.each([0, 1, 2])("does not restart a deliberate exit %i", (status) => {
   const dir = mkdtempSync(join(tmpdir(), "stop-"));
   onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  fakeSecurity(dir);
   writeFileSync(join(dir, "node"), `#!/bin/bash\necho once >> starts\nexit ${status}`, {
     mode: 0o755,
   });
@@ -19,15 +32,21 @@ it.each([0, 1, 2])("does not restart a deliberate exit %i", (status) => {
   expect(result.status).toBe(status);
   expect(readFileSync(join(dir, "starts"), "utf8")).toBe("once\n");
 });
-it.each(["provided", ""])(
-  "resumes by id with only the token from the environment or .env (%s)",
-  (token) => {
+it.each([
+  { token: "provided", security: "echo from-keychain", expected: "provided" },
+  { token: "", security: "echo from-keychain", expected: "from-keychain" },
+  { token: "", security: "echo partial-secret; exit 44", expected: "from-file" },
+  { token: "", security: "exit 0", expected: "from-file" },
+])(
+  "resumes by id, preferring environment, then keychain, then .env ($expected)",
+  ({ token, security, expected }) => {
     const dir = mkdtempSync(join(tmpdir(), "continue-"));
     onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+    fakeSecurity(dir, security);
     writeFileSync(join(dir, ".env"), `OTHER=$(exit 42)\nexport GITHUB_TOKEN="from-file"\n`);
     writeFileSync(
       join(dir, "node"),
-      `#!/bin/bash\n[[ "$GITHUB_TOKEN" = "${token || "from-file"}" ]] || exit 2\necho "$*"`,
+      `#!/bin/bash\n[[ "$GITHUB_TOKEN" = "${expected}" ]] || exit 2\necho "$*"`,
       { mode: 0o755 },
     );
     writeFileSync(join(dir, "caffeinate"), '#!/bin/bash\n[[ -z "$GITHUB_TOKEN" ]] || echo leaked', {
@@ -38,7 +57,18 @@ it.each(["provided", ""])(
       env: { PATH: `${dir}:/bin:/usr/bin`, ...(token ? { GITHUB_TOKEN: token } : {}) },
       encoding: "utf8",
     });
+    const lookups = join(dir, "lookups");
+    if (token) expect(existsSync(lookups)).toBe(false);
+    else
+      expect(readFileSync(lookups, "utf8")).toBe(
+        "find-generic-password -s night-typist-forks -w\n",
+      );
     expect(result.status).toBe(0);
+    expect(result.stderr).not.toMatch(
+      /provided|from-file|from-keychain|partial-secret|private diagnostic/,
+    );
+    if (expected === "from-file") expect(result.stderr).toMatch(/warn.*\.env.*Typist.*read/i);
+    else expect(result.stderr).toBe("");
     expect(result.stdout.trim()).toBe(
       "apps/night-shift/src/cli.ts start --config settings --shift yesterday",
     );
@@ -49,6 +79,7 @@ it("keeps one shift id and logs crashes including the final one after fifty rest
   onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
   const stub = (name: string, script: string) =>
     writeFileSync(join(dir, name), `#!/bin/bash\n${script}\n`, { mode: 0o755 });
+  fakeSecurity(dir);
   stub("date", "echo 2026-01-01");
   stub("node", 'test -n "$GITHUB_TOKEN" || exit 4; echo "$*" >> starts; exit 137');
   stub("caffeinate", 'echo "$*" >> awake');

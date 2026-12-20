@@ -18,6 +18,9 @@ import type { TokenSpend, TokenUsage } from "./tokens.ts";
 export type Shift = {
   readonly id: string;
   readonly startedAt: string;
+  readonly baseSha?: string;
+  /** Older shifts did not retain the opening survey. */
+  readonly survey?: { readonly before: number; readonly total: number };
   readonly planned: number;
   readonly parked: number;
 };
@@ -206,6 +209,7 @@ export interface BatchStore {
 }
 
 export type JournalEvent = {
+  readonly at?: string;
   readonly type: string;
   readonly batch: string | null;
   readonly attempt: number | null;

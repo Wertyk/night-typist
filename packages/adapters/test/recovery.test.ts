@@ -1,4 +1,14 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, onTestFinished, vi } from "vitest";
@@ -63,6 +73,56 @@ it("distinguishes git network failures, auth and stale leases; missing Tirion ca
   ])
     expect(() => parseResult(1, "", stderr)).toThrow(Outage);
 });
+it("distinguishes a missing tool from a refused link target or directory", async () => {
+  const dir = realpathSync(temp());
+  const bin = join(dir, "bin"),
+    cellar = join(dir, "cellar"),
+    target = join(cellar, "git"),
+    link = join(bin, "git");
+  mkdirSync(bin);
+  mkdirSync(cellar);
+  // A PATH entry that isn't a directory doesn't count as finding git.
+  vi.stubEnv("PATH", `${import.meta.filename}:${bin}`);
+  const resolve = () => processAdapter.executable("git");
+  expect(resolve).toThrow("git not found on PATH");
+  symlinkSync(target, link);
+  expect(resolve).toThrow(`${link} is a dangling link`);
+  writeFileSync(target, "#!/bin/sh\necho installed");
+  expect(resolve).toThrow(`${target} is not executable`);
+  chmodSync(target, 0o775);
+  chmodSync(cellar, 0o777);
+  const result = await processAdapter.command("git", ["--version"], dir);
+  expect(result.stderr).toBe(`${cellar} is writable by everybody`);
+  chmodSync(cellar, 0o775);
+  chmodSync(bin, 0o777);
+  expect(resolve).toThrow(`${bin} is writable by everybody`);
+  chmodSync(bin, 0o775);
+  expect(resolve()).toBe(target);
+});
+
+it("pins the executable behind a package manager link and skips unsafe or unusable tools", async () => {
+  const dir = temp();
+  const bin = join(dir, "bin"),
+    shared = join(dir, "shared"),
+    broken = join(dir, "broken");
+  for (const path of [bin, shared, broken]) mkdirSync(path);
+  chmodSync(bin, 0o775);
+  chmodSync(shared, 0o777);
+  vi.stubEnv("PATH", `${shared}:${broken}:${bin}`);
+  writeFileSync(join(shared, "git"), "#!/bin/sh\necho unsafe", { mode: 0o755 });
+  writeFileSync(join(broken, "git"), "not executable");
+  await expect(git(dir, "--version")).rejects.toThrow();
+  symlinkSync("missing", join(broken, "uv"));
+  const tool = join(dir, "uv"),
+    link = join(bin, "uv");
+  writeFileSync(tool, "#!/bin/sh\necho installed", { mode: 0o755 });
+  symlinkSync(tool, link);
+  const run = () => processAdapter.command("uv", ["--version"], dir);
+  expect((await run()).stdout.trim()).toBe("installed");
+  rmSync(link);
+  expect((await run()).stdout.trim()).toBe("installed");
+});
+
 it("runs only the installed survey command even if the subcommand is missing", async () => {
   const dir = temp();
   const cli = witnessCli({ repo: dir, tests: "tests", minPython: "3.7", files: "*.py" });
