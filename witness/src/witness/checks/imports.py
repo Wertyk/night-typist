@@ -98,7 +98,7 @@ def _run(
     name = module_name(target, roots)
     try:
         raw = subprocess.check_output(
-            [python, "-IBS", _PROBE, version, name, target, *roots],
+            [python, "-IBS", "--", _PROBE, version, name, target, *roots],
             cwd=target.parent,
             env={},
             stderr=subprocess.PIPE,

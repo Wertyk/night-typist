@@ -559,7 +559,7 @@ def _run_evidence_checks(
         # base copy used by the tests should inherit a probe's side effects.
         with TemporaryDirectory(prefix="witness-imports-") as temp:
             before = export_tree(repo, base, Path(temp) / "base")
-            after = export_tree(repo, "HEAD", Path(temp) / "head")
+            after = export_tree(repo, head_sha(repo), Path(temp) / "head")
             versions, findings = compare_imports(
                 before, after, paths.file, paths.python_path, matrix, additions
             )
@@ -576,8 +576,9 @@ def _run_evidence_checks(
 def certify(args: argparse.Namespace) -> Certificate:
     repo = Path(args.repo).resolve()
     file: str = args.file
-    base: str = args.base
-    head: str = args.head
+    args = argparse.Namespace(**vars(args))
+    base = args.base = resolve_commit(repo, args.base)
+    head = args.head = resolve_commit(repo, args.head)
     min_python: tuple[int, int] = args.min_python
     matrix = ImportMatrix.parse(min_python[1], args.static_only, args.interpreter)
     paths = _EvidencePaths(file, tuple(args.tests or ["tests"]), tuple(args.python_path or ["."]))
@@ -794,11 +795,33 @@ def _merged_hints(repo: Path, head: str, file: str) -> dict[str, list[str]]:
     return {"new_places": delta.new_places, "new_any_places": delta.new_any_places}
 
 
+def _checkout_selections(args: argparse.Namespace) -> None:
+    # Adapters send absolute path operands. Keep Git names relative and rebind
+    # each selection in the appropriate checkout (preview, base or head).
+    repo = Path(args.repo).absolute()
+
+    def relative(value: str) -> str:
+        path = Path(value)
+        if not path.is_absolute():
+            return value
+        if not path.is_relative_to(repo) or ".." in path.parts:
+            raise WitnessError(f"{value!r} is outside the checkout")
+        return str(path.relative_to(repo))
+
+    if hasattr(args, "file"):
+        args.file = relative(args.file)
+    if getattr(args, "tests", None):
+        args.tests = [relative(p) for p in args.tests]
+    if getattr(args, "python_path", None):
+        args.python_path = [relative(p) for p in args.python_path]
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
 
     try:
+        _checkout_selections(args)
         if args.command == "compare":
             from witness.compare import compare_hints
 

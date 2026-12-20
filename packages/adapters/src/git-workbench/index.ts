@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync } from "node:fs";
 import fs from "node:fs/promises";
-import { basename, join } from "node:path";
+import { basename, join, resolve } from "node:path";
 import type {
   AttemptRef,
   Journal,
@@ -41,6 +41,12 @@ export function git(cwd: string, ...args: string[]) {
   return remoteGit(cwd, "", ...args);
 }
 
+// The workbench deals in immutable object ids, never user revision expressions.
+export function gitObjectId(value: string) {
+  if (!/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/i.test(value)) throw new Error("Invalid Git object id");
+  return value;
+}
+
 type Run = TokenSpend & {
   worktree: Worktree;
   batch: Batch;
@@ -58,16 +64,16 @@ export async function gitWorkbench(
   token = "",
   journal?: Journal,
 ) {
-  const repo = join(state, "repo"),
-    trees = join(state, "trees"),
-    runs = join(state, "attempts");
+  const repo = resolve(state, "repo"),
+    trees = resolve(state, "trees"),
+    runs = resolve(state, "attempts");
   mkdirSync(trees, { recursive: true });
   mkdirSync(runs, { recursive: true });
   await sweepTemporary(state, /^cloning(?:-[a-zA-Z0-9]{6})?$/, journal);
   if (!existsSync(repo)) {
-    const tmp = mkdtempSync(join(state, "cloning-"));
+    const tmp = mkdtempSync(resolve(state, "cloning-"));
     try {
-      await remoteGit(state, token, "clone", "--branch", base, "--", remote, tmp);
+      await remoteGit(state, token, "clone", `--branch=${base}`, "--", remote, tmp);
       renameSync(tmp, repo);
     } finally {
       await removeTemporary(tmp, journal);
@@ -84,7 +90,7 @@ export async function gitWorkbench(
       tree.path,
       async () => {
         if (existsSync(join(tree.path, ".git")))
-          await git(repo, "worktree", "remove", "--force", tree.path);
+          await git(repo, "worktree", "remove", "--force", "--", resolve(tree.path));
         else await fs.rm(tree.path, { recursive: true, force: true });
       },
       journal,
@@ -104,7 +110,12 @@ export async function gitWorkbench(
   // Detached commits must outlive removal of the tree, including while a
   // failed gate waits for a new attempt or a stopped shift waits for a restart.
   async function retain(run: Run, head: string) {
-    await git(repo, "update-ref", `refs/night-typist/${run.batch.batchId}/${run.attempt}`, head);
+    await git(
+      repo,
+      "update-ref",
+      `refs/night-typist/${run.batch.batchId}/${run.attempt}`,
+      gitObjectId(head),
+    );
   }
   async function suspend() {
     for (const run of entries()) {
@@ -127,7 +138,15 @@ export async function gitWorkbench(
     for (const { suspended, ...run } of entries()) {
       if (!suspended) continue;
       await removeTree(run.worktree);
-      await git(repo, "worktree", "add", "--detach", run.worktree.path, suspended);
+      await git(
+        repo,
+        "worktree",
+        "add",
+        "--detach",
+        "--",
+        resolve(run.worktree.path),
+        gitObjectId(suspended),
+      );
       writeJson(meta(run.worktree), run);
     }
   }
@@ -155,7 +174,7 @@ export async function gitWorkbench(
     async mergeTree(head, merge) {
       if (![head, merge].every((sha) => /^[a-f0-9]{40}$/.test(sha))) return null;
       if ((await command("git", ["cat-file", "-e", merge], repo)).code !== 0)
-        await remoteGit(repo, token, "fetch", "origin", base);
+        await remoteGit(repo, token, "fetch", "--", "origin", base);
       // Even if base advanced again, compare the two immutable objects, not FETCH_HEAD.
       const args = ["rev-parse", `${head}^{tree}`, `${merge}^{tree}`, `${merge}^`, "--"];
       const result = await command("git", args, repo);
@@ -179,11 +198,12 @@ export async function gitWorkbench(
     cleanup,
     findAttempt,
     async create(baseSha, batch, attempt) {
+      gitObjectId(baseSha);
       const worktree = { path: join(trees, `${batch.batchId}-${attempt}-${randomUUID()}`) };
       writeJson(meta(worktree), { worktree, batch, attempt, baseSha, tokensUsed: 0 });
       if ((await command("git", ["cat-file", "-e", baseSha], repo)).code !== 0)
-        await remoteGit(repo, token, "fetch", "origin", base);
-      await git(repo, "worktree", "add", "--detach", worktree.path, baseSha);
+        await remoteGit(repo, token, "fetch", "--", "origin", base);
+      await git(repo, "worktree", "add", "--detach", "--", worktree.path, baseSha);
       return worktree;
     },
     async commit(tree, file, tokensUsed, omissions?, usage?, anyReasons?) {
@@ -193,7 +213,7 @@ export async function gitWorkbench(
       // Stage the entire tree. A forbidden second file must reach certification.
       await git(tree.path, "add", "-A");
       const index = await git(tree.path, "write-tree");
-      if (index === (await git(repo, "rev-parse", `${baseSha}^{tree}`)))
+      if (index === (await git(repo, "rev-parse", `${gitObjectId(baseSha)}^{tree}`)))
         return { changed: false, headSha: baseSha, ...spend };
       writeJson(meta(tree), { ...info, ...spend, omissions, anyReasons });
       const names = batch.functions.map((fn) => fn.qualname).join(", ");
@@ -220,12 +240,12 @@ export async function gitWorkbench(
     repo,
     entries,
     async refresh() {
-      await remoteGit(repo, token, "fetch", "origin", base);
+      await remoteGit(repo, token, "fetch", "--", "origin", base);
       await git(repo, "checkout", "--detach", "FETCH_HEAD");
       return git(repo, "rev-parse", "HEAD");
     },
     async diff(baseSha: string, headSha: string) {
-      return git(repo, "diff", baseSha, headSha, "--");
+      return git(repo, "diff", gitObjectId(baseSha), gitObjectId(headSha), "--");
     },
     async cleanupAll() {
       for (const { worktree } of entries()) await cleanup(worktree);

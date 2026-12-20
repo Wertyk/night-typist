@@ -162,9 +162,19 @@ def test_static_rejection_messages_give_a_next_step(
     assert action in cert["reasons"][0]["message"].lower()
 
 
+def test_mypy_refuses_symlink_escape_before_launch(tmp_path: Path) -> None:
+    repo, _, _ = make_repo(tmp_path, base="", head="")
+    (tmp_path / "other.py").touch()
+    (repo / "-link.py").symlink_to(tmp_path / "other.py")
+    with pytest.raises(WitnessError, match="outside"):
+        mypy_check.run_mypy(repo, "-link.py", tmp_path)
+
+
 def test_mypy_failure_without_diagnostics_is_not_a_pass(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg/mod.py").touch()
     failure = subprocess.CompletedProcess(["mypy"], 2, stdout="", stderr="mypy could not start")
     monkeypatch.setattr(mypy_check, "run", lambda *args, **kwargs: failure)
     with pytest.raises(WitnessError, match="mypy could not start"):
