@@ -95,9 +95,10 @@ The crew and the way we built it got things wrong. Each of these is in [`docs/bu
   looked for each pattern in every merged commit, and the stricter Witness certifies 252 of the 256 again. The other 4, in python-sortedcontainers, it now hands to a person because it does
   not yet know that the standard `reprlib.recursive_repr` decorator reads no annotations: too careful, not wrong. The Witness now imports the module for real on every promised version
   ([09](docs/build-log/09-witness-holes.md)).
-- **Half the hints in toolz and cachetools said `Any`.** We measured why: the Dispatcher, which cannot see the code, suggested types such as `Dict[str, Any]`. With its notes the night
-  model wrote `Any` in 47% of the places in those libraries, without them 2.5%, with the new advice 0% ([11](docs/build-log/11-say-something.md)). The morning report now counts `Any`
-  through aliases; the old count missed `Any as _Any`.
+- **Half the hints in toolz and cachetools said `Any`.** Two causes. The Dispatcher, which cannot see the code, suggested types such as `Dict[str, Any]`, and the
+  brief only said to avoid `Any` when possible. Repeated five times with the night model on the same eight groups of functions: the old brief gave 19% `Any` (0 to 38% per run), with the
+  Dispatcher's notes 21% (31% in toolz and cachetools), the new advice 0.5% (2 of 389 places). The Dispatcher no longer suggests types, and the Typist is told what to use instead
+  ([11](docs/build-log/11-say-something.md)). The morning report now counts `Any` through aliases; the old count missed `Any as _Any`.
 - **The Reporter wrote a false sentence** about a merged change ("may behave differently"); the state of a change now limits what the note may say about it ([07](docs/build-log/07-morning-report-review.md)).
 - **Recovery had six gaps** outside our crash matrix: a lost answer from GitHub, a gate status of another commit, a deadline reached after a crash. All are tests now ([10](docs/build-log/10-recovery-holes.md)).
 - **Seven finished changes were lost to housekeeping** in the first night: a temporary folder could not be removed while a process of the Typist still wrote into it, and the batch went to a person. Cleaning up can no longer fail a batch, and such a batch is tried once more ([10](docs/build-log/10-recovery-holes.md)).
