@@ -1,0 +1,614 @@
+"""Command-line entry point for the Witness."""
+
+from __future__ import annotations
+
+import argparse
+import ast
+import hashlib
+import json
+import sys
+from importlib import metadata
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from witness.certificate import (
+    REJECTION_CODES,
+    Certificate,
+    Check,
+    FunctionRecord,
+    Reason,
+    Verdict,
+    decide_verdict,
+)
+from witness.checks import (
+    diff_changes,
+    ensure_clean,
+    export_tree,
+    file_at,
+    head_sha,
+    mode_changes,
+    run_mypy,
+    run_recorder,
+    run_tests,
+)
+from witness.checks.git import resolve_inside
+from witness.checks.recorder import Violation
+from witness.core import (
+    CompareResult,
+    all_names,
+    annotation_reader_findings,
+    any_count,
+    ast_sha256,
+    bare_annotations,
+    classify_addition,
+    comment_list,
+    compare,
+    dynamic_exec_findings,
+    enclosing_function,
+    function_summaries,
+    parse_source,
+    runtime_class_findings,
+    singledispatch_findings,
+    strip_annotations,
+)
+from witness.core.annotations import first_changed_hint
+from witness.core.names import import_bindings, is_future_annotations
+from witness.errors import WitnessError
+from witness.survey import survey
+
+SCHEMA_VERSION = 1
+
+
+def _parse_min_python(value: str) -> tuple[int, int]:
+    try:
+        major, minor = value.split(".", 1)
+        return (int(major), int(minor))
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(
+            f"invalid --min-python {value!r}; expected e.g. 3.7"
+        ) from exc
+
+
+def _tool_versions() -> dict[str, str]:
+    versions: dict[str, str] = {"python": f"{sys.version_info.major}.{sys.version_info.minor}"}
+    for package in ("pytest", "mypy", "typeguard"):
+        try:
+            versions[package] = metadata.version(package)
+        except metadata.PackageNotFoundError:
+            versions[package] = "unknown"
+    return versions
+
+
+def _has_future(tree: ast.Module) -> bool:
+    return any(is_future_annotations(stmt) for stmt in tree.body)
+
+
+def _check_future_import(
+    base: ast.Module, head: ast.Module, minimum: tuple[int, int], reasons: list[Reason]
+) -> bool:
+    if minimum >= (3, 14) or _has_future(head):
+        return True
+    changed = first_changed_hint(base, head)
+    if changed is None:
+        return True
+    label, hint = changed
+    function = enclosing_function(head, hint.lineno)
+    reasons.append(
+        Reason(
+            code="missing_future_import",
+            message=(
+                f"Python {minimum[0]}.{minimum[1]} may evaluate the new hint `{ast.unparse(hint)}` "
+                f"for {label} at import time. Add `from __future__ import annotations` at the "
+                "top of the file, after the module docstring and before other imports or code."
+            ),
+            line=hint.lineno,
+            function=function,
+        )
+    )
+    return False
+
+
+def _addition_reason(code: str, addition: ast.stmt) -> Reason:
+    line = addition.lineno
+    if any(isinstance(item, ast.alias) and item.name == "*" for item in ast.walk(addition)):
+        message = "Replace the star import with explicit imports of only the names the hints need."
+    elif code == "name_collision":
+        message = "Choose an unused alias; this name already occurs in the file or is a builtin."
+    elif code == "unavailable_import" and isinstance(addition, ast.Assign):
+        message = (
+            f"`{ast.unparse(addition)}` evaluates its TypeVar arguments at import time. "
+            "Use bounds, constraints and keywords supported by --min-python."
+        )
+    elif code == "unavailable_import":
+        message = f"Replace `{ast.unparse(addition)}` with an import available on --min-python."
+    else:
+        message = (
+            "Remove the added code. Only hint imports, an import-only TYPE_CHECKING block "
+            "and private TypeVar declarations may accompany the hints."
+        )
+    return Reason(code=code, message=message, line=line, function=None)
+
+
+def _check_scope(
+    repo: Path, file: str, base: str, head: str, checks: list[Check], reasons: list[Reason]
+) -> bool:
+    entries = diff_changes(repo, base, head)
+    modes = mode_changes(repo, base, head)
+    ok = True
+    if modes:
+        ok = False
+        reasons.append(
+            Reason(
+                code="scope",
+                message=(
+                    f"Restore the original file mode for {', '.join(modes)}. "
+                    "Only annotation edits to one file are allowed."
+                ),
+                line=None,
+                function=None,
+            )
+        )
+    all_paths = {e.path for e in entries}
+    all_paths.update(e.old_path for e in entries if e.old_path is not None)
+    target = [e for e in entries if e.path == file]
+    if all_paths != {file} or not target:
+        ok = False
+        changed = ", ".join(sorted(all_paths)) or "nothing"
+        reasons.append(
+            Reason(
+                code="scope",
+                message=f"Edit only {file!r}. This change touches: {changed}.",
+                line=None,
+                function=None,
+            )
+        )
+    elif target[0].status != "M":
+        ok = False
+        reasons.append(
+            Reason(
+                code="scope",
+                message=f"Modify {file!r} in place; do not add, delete or rename files.",
+                line=None,
+                function=None,
+            )
+        )
+    checks.append(Check(name="scope", status="passed" if ok else "failed"))
+    return ok
+
+
+def _check_mypy(
+    repo: Path,
+    file: str,
+    base_dir: Path,
+    head_tree: ast.Module,
+    checks: list[Check],
+    reasons: list[Reason],
+) -> None:
+    with TemporaryDirectory(prefix="witness-mypy-head-") as cache_head:
+        head_errors = run_mypy(repo, file, Path(cache_head))
+    with TemporaryDirectory(prefix="witness-mypy-base-") as cache_base:
+        base_errors = run_mypy(base_dir, file, Path(cache_base))
+
+    base_messages = {e.message for e in base_errors}
+    new_errors = [e for e in head_errors if e.message not in base_messages]
+    if new_errors:
+        checks.append(Check(name="mypy", status="failed"))
+        first = new_errors[0]
+        function = enclosing_function(head_tree, first.line)
+        reasons.append(
+            Reason(
+                code="mypy_error",
+                message=first.guidance(function),
+                line=first.line,
+                function=function,
+            )
+        )
+    else:
+        checks.append(Check(name="mypy", status="passed"))
+
+
+def _contradiction_message(v: Violation) -> str:
+    """Describe a hint contradiction the way the change's author would read it."""
+
+    kind = v.value_type or "unexpected value"
+    article = "an" if kind[0].lower() in "aeiou" else "a"
+    value = "None" if kind in ("None", "NoneType") else f"{article} {kind}"
+    actions = {
+        "parameter": f"received {value} for parameter {v.name}",
+        "yield": f"yielded {value}",
+        "send": f"was sent {value}",
+        "return": f"returned {value}",
+        "assignment": f"assigned {value} to {v.name}",
+    }
+    action = actions.get(v.kind, f"accepted {value}")
+    source = f"In {v.test_id}, " if v.test_id else ""
+    return f"{source}{v.function} {action}, but the hint says {v.hint}. Correct the hint."
+
+
+def _reject_import(file: str, error: str, base_error: str | None, reasons: list[Reason]) -> None:
+    if base_error is not None:
+        raise WitnessError(f"{file} also fails to import on base: {base_error}")
+    # The import error may also explain a new mypy diagnostic. Show it first.
+    reasons.insert(
+        0,
+        Reason(
+            code="import_failed",
+            message=(
+                f"{file} no longer imports. Correct or remove the new hint or import: {error}"
+            ),
+            line=None,
+            function=None,
+        ),
+    )
+
+
+def _check_tests(
+    repo: Path,
+    file: str,
+    tests: str,
+    base_dir: Path,
+    checks: list[Check],
+    reasons: list[Reason],
+) -> tuple[str, ...] | None:
+    """Return plain failures for comparison, or None if the target failed to import."""
+
+    head = run_tests(repo, tests, file)
+    if head.no_tests:
+        raise WitnessError(f"no tests collected from {tests!r}")
+    if not head.passed:
+        base = run_tests(base_dir, tests, file)
+        if head.import_error:
+            _reject_import(file, head.import_error, base.import_error, reasons)
+            checks.append(Check(name="tests", status="failed"))
+            return None
+        if base.import_error or base.no_tests:
+            raise WitnessError(
+                f"cannot compare tests against base: {base.import_error or 'no tests'}"
+            )
+        new = next((f for f in head.failures if f not in base.failures), None)
+        if new:
+            reasons.append(
+                Reason(
+                    code="tests_failed",
+                    message=f"{new} now fails. Revise the hints without changing the test or code.",
+                    line=None,
+                    function=None,
+                )
+            )
+            checks.append(Check(name="tests", status="failed"))
+            return head.failures
+    checks.append(Check(name="tests", status="passed"))
+    return head.failures
+
+
+def _check_tests_and_recorder(
+    repo: Path,
+    file: str,
+    tests: str,
+    base_dir: Path,
+    checks: list[Check],
+    reasons: list[Reason],
+) -> set[str]:
+    """Run the plain tests and the recorder; return the witnessed function qualnames."""
+
+    failures = _check_tests(repo, file, tests, base_dir, checks, reasons)
+    if failures is None:
+        checks.append(Check(name="runtime_evidence", status="skipped"))
+        return set()
+    recorder = run_recorder(repo, file, tests)
+    if recorder.import_error:
+        base_recorder = run_recorder(base_dir, file, tests)
+        _reject_import(file, recorder.import_error, base_recorder.import_error, reasons)
+        checks.append(Check(name="runtime_evidence", status="failed"))
+        return set()
+    if recorder.no_tests:
+        raise WitnessError(f"no tests collected from {tests!r}")
+    if set(recorder.failures) != set(failures):
+        raise WitnessError(
+            "the recorder and the plain test run saw different failures: "
+            f"plain={sorted(failures)} recorder={sorted(recorder.failures)}"
+        )
+
+    contradicted = [v for v in recorder.violations if v.returned]
+    if contradicted:
+        checks.append(Check(name="runtime_evidence", status="failed"))
+        first = contradicted[0]
+        reasons.append(
+            Reason(
+                code="hint_contradicted",
+                message=_contradiction_message(first),
+                line=None,
+                function=first.function,
+            )
+        )
+    else:
+        checks.append(Check(name="runtime_evidence", status="passed"))
+
+    return set(recorder.witnessed)
+
+
+def _parse_trees(
+    base_bytes: bytes,
+    head_bytes: bytes,
+    min_python: tuple[int, int],
+    checks: list[Check],
+    reasons: list[Reason],
+) -> tuple[ast.Module, ast.Module] | None:
+    """Parse both versions; return ``None`` (recording a syntax rejection) on failure."""
+
+    try:
+        base_tree = parse_source(base_bytes.decode("utf-8"), min_python)
+        head_tree = parse_source(head_bytes.decode("utf-8"), min_python)
+    except SyntaxError as exc:
+        checks.append(Check(name="syntax", status="failed"))
+        reasons.append(
+            Reason(
+                code="syntax_error",
+                message=(
+                    f"Fix the syntax for Python {min_python[0]}.{min_python[1]} "
+                    f"at line {exc.lineno}: {exc.msg}"
+                ),
+                line=exc.lineno,
+                function=None,
+            )
+        )
+        return None
+    checks.append(Check(name="syntax", status="passed"))
+    return base_tree, head_tree
+
+
+def _check_comments(
+    base_bytes: bytes, head_bytes: bytes, checks: list[Check], reasons: list[Reason]
+) -> None:
+    """Comments must be byte-for-byte identical, or the change is rejected."""
+
+    if comment_list(base_bytes.decode("utf-8")) != comment_list(head_bytes.decode("utf-8")):
+        checks.append(Check(name="comments", status="failed"))
+        reasons.append(
+            Reason(
+                code="comment_changed",
+                message=(
+                    "Restore the original comments in order. Change only annotations, "
+                    "not comments or suppressions."
+                ),
+                line=None,
+                function=None,
+            )
+        )
+    else:
+        checks.append(Check(name="comments", status="passed"))
+
+
+def _classify_comparison(
+    comparison: CompareResult,
+    base_names: set[str],
+    bindings: dict[str, str],
+    min_python: tuple[int, int],
+    reasons: list[Reason],
+) -> bool:
+    """Reject removals/replacements and disallowed additions; return whether it passed."""
+
+    ok = True
+    if comparison.removals or comparison.replacements:
+        reasons.append(
+            Reason(
+                code="logic_changed",
+                message=(
+                    "Restore the removed or changed code; only edit annotations and "
+                    "their supporting imports or private TypeVars."
+                ),
+                line=comparison.first_line,
+                function=comparison.first_function,
+            )
+        )
+        ok = False
+    for addition in comparison.additions:
+        code = classify_addition(addition, base_names, min_python, bindings=bindings)
+        if code is not None:
+            reasons.append(_addition_reason(code, addition))
+            ok = False
+            break
+    return ok
+
+
+def _check_same_program(
+    base_tree: ast.Module,
+    head_tree: ast.Module,
+    min_python: tuple[int, int],
+    checks: list[Check],
+    reasons: list[Reason],
+) -> None:
+    """Reject added bare annotations and any stripped-tree difference."""
+
+    base_bare = bare_annotations(base_tree)
+    head_bare = bare_annotations(head_tree)
+    for name, line in sorted(head_bare.items(), key=lambda item: item[1]):
+        if name not in base_bare:
+            reasons.append(
+                Reason(
+                    code="bare_annotation",
+                    message=(
+                        f"Remove the bare annotation `{name}: ...`; it can make a name local "
+                        "or add a dataclass field. Annotate an existing assignment instead."
+                    ),
+                    line=line,
+                    function=None,
+                )
+            )
+    bare_ok = all(name in base_bare for name in head_bare)
+
+    comparison = compare(strip_annotations(base_tree), strip_annotations(head_tree))
+    base_names = all_names(base_tree)
+    same_ok = _classify_comparison(
+        comparison, base_names, import_bindings(head_tree), min_python, reasons
+    )
+    future_ok = _check_future_import(base_tree, head_tree, min_python, reasons)
+    passed = same_ok and bare_ok and future_ok
+    checks.append(Check(name="same_program", status="passed" if passed else "failed"))
+
+
+def _check_runtime_readers(
+    base_tree: ast.Module, head_tree: ast.Module, reasons: list[Reason]
+) -> None:
+    """Record runtime-reader findings, which lead to needs_human unless already rejected."""
+
+    findings = annotation_reader_findings(head_tree)
+    if _has_future(head_tree) and not _has_future(base_tree):
+        findings.extend(dynamic_exec_findings(head_tree))
+    findings.extend(runtime_class_findings(base_tree, head_tree))
+    findings.extend(singledispatch_findings(base_tree, head_tree))
+    for finding in findings:
+        reasons.append(
+            Reason(
+                code="runtime_reader",
+                message=f"{finding.message}. Ask a human to verify runtime behavior.",
+                line=finding.line,
+                function=finding.function,
+            )
+        )
+
+
+def _run_evidence_checks(
+    repo: Path,
+    file: str,
+    tests: str,
+    base: str,
+    head_tree: ast.Module,
+    checks: list[Check],
+    reasons: list[Reason],
+) -> set[str]:
+    """Run mypy and the tests/recorder; return the witnessed function qualnames."""
+
+    if any(r.code in REJECTION_CODES for r in reasons):
+        checks.extend(
+            [
+                Check(name="mypy", status="skipped"),
+                Check(name="tests", status="skipped"),
+                Check(name="runtime_evidence", status="skipped"),
+            ]
+        )
+        return set()
+    resolve_inside(repo, tests, "--tests")
+    with TemporaryDirectory(prefix="witness-base-") as directory:
+        base_dir = Path(directory)
+        export_tree(repo, base, base_dir)
+        _check_mypy(repo, file, base_dir, head_tree, checks, reasons)
+        return _check_tests_and_recorder(repo, file, tests, base_dir, checks, reasons)
+
+
+def certify(args: argparse.Namespace) -> Certificate:
+    repo = Path(args.repo).resolve()
+    file: str = args.file
+    base: str = args.base
+    head: str = args.head
+    min_python: tuple[int, int] = args.min_python
+    tests: str = args.tests
+
+    checks: list[Check] = []
+    reasons: list[Reason] = []
+
+    actual_head = head_sha(repo)
+    if actual_head != head:
+        raise WitnessError(f"`{repo}` is at {actual_head}, not the requested head {head}")
+    ensure_clean(repo)
+    resolve_inside(repo, file, "--file")
+
+    _check_scope(repo, file, base, head, checks, reasons)
+
+    base_bytes = file_at(repo, base, file)
+    head_bytes = file_at(repo, head, file)
+
+    trees = _parse_trees(base_bytes, head_bytes, min_python, checks, reasons)
+    if trees is None:
+        return _certificate(args, head_bytes, "rejected", checks, reasons, min_python, [], 0, None)
+    base_tree, head_tree = trees
+
+    _check_comments(base_bytes, head_bytes, checks, reasons)
+    _check_same_program(base_tree, head_tree, min_python, checks, reasons)
+    _check_runtime_readers(base_tree, head_tree, reasons)
+
+    summaries = function_summaries(head_tree)
+    count = any_count(head_tree)
+    witnessed = _run_evidence_checks(repo, file, tests, base, head_tree, checks, reasons)
+
+    functions = [
+        FunctionRecord(
+            qualname=s.qualname,
+            line=s.line,
+            annotated=s.annotated,
+            witnessed=s.qualname in witnessed,
+        )
+        for s in summaries
+    ]
+
+    verdict = decide_verdict(checks, reasons)
+
+    return _certificate(
+        args, head_bytes, verdict, checks, reasons, min_python, functions, count, head_tree
+    )
+
+
+def _certificate(
+    args: argparse.Namespace,
+    head_bytes: bytes,
+    verdict: Verdict,
+    checks: list[Check],
+    reasons: list[Reason],
+    min_python: tuple[int, int],
+    functions: list[FunctionRecord],
+    count: int,
+    head_tree: ast.Module | None,
+) -> Certificate:
+    ast_sha = ast_sha256(head_tree) if head_tree is not None else ""
+    return Certificate(
+        schema_version=SCHEMA_VERSION,
+        verdict=verdict,
+        file=args.file,
+        base_sha=args.base,
+        head_sha=args.head,
+        ast_sha256=ast_sha,
+        file_sha256=hashlib.sha256(head_bytes).hexdigest(),
+        min_python=f"{min_python[0]}.{min_python[1]}",
+        functions=functions,
+        any_count=count,
+        checks=checks,
+        reasons=reasons,
+        tools=_tool_versions(),
+    )
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="witness")
+    subparsers = parser.add_subparsers(dest="command", required=True)
+    certify_parser = subparsers.add_parser("certify", help="certify one file change")
+    certify_parser.add_argument("--repo", required=True)
+    certify_parser.add_argument("--base", required=True)
+    certify_parser.add_argument("--head", required=True)
+    certify_parser.add_argument("--file", required=True)
+    certify_parser.add_argument("--min-python", type=_parse_min_python, default=(3, 7))
+    certify_parser.add_argument("--tests", default="tests")
+    survey_parser = subparsers.add_parser("survey", help="list functions in the checked-out commit")
+    survey_parser.add_argument("--repo", required=True)
+    survey_parser.add_argument("--files", action="append", required=True, metavar="GLOB")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+
+    try:
+        if args.command == "survey":
+            print(json.dumps(survey(Path(args.repo), args.files), indent=2))
+            return 0
+        certificate = certify(args)
+    except Exception as exc:  # a tool error or crash is always 2, never a verdict
+        print(f"witness failed: {exc}", file=sys.stderr)
+        return 2
+
+    print(json.dumps(certificate.to_dict(), indent=2))
+    return {"certified": 0, "rejected": 1, "needs_human": 3}[certificate.verdict]
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
