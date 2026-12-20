@@ -1,5 +1,7 @@
 # 02 · Witness
 
+See [09 · Witness holes](09-witness-holes.md) for the strengthened rules and replay results.
+
 Implemented with Tirion.
 
 ## Goal

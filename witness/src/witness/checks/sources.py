@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import ast
 import os
 from collections.abc import Sequence
 from pathlib import Path
 
 from witness.checks.git import resolve_inside, tracked_files
+from witness.core.readers import ReaderFinding
+from witness.core.repository import repository_findings
 from witness.errors import WitnessError
 
 
@@ -44,3 +47,49 @@ def module_name(target: Path, roots: tuple[Path, ...]) -> str:
             if path.parts:
                 return ".".join(path.parts)
     raise WitnessError(f"cannot derive a module for {target} from --python-path")
+
+
+def _test_file(path: Path, tests: Sequence[str]) -> bool:
+    if path.name == "conftest.py" or path.match("test_*.py") or path.match("*_test.py"):
+        return True
+    if {"test", "tests"}.intersection(path.parts[:-1]):
+        return True
+    return any(Path(test).parts and path.is_relative_to(test) for test in tests)
+
+
+def repository_readers(
+    repo: Path,
+    file: str,
+    python_path: Sequence[str],
+    base: ast.Module,
+    head: ast.Module,
+    additions: set[str],
+    tests: Sequence[str] = (),
+) -> list[ReaderFinding]:
+    """Include consumers outside source roots (e.g. scripts), never import them."""
+    roots = source_roots(repo, python_path)
+    target = module_name(resolve_inside(repo, file, "--file"), roots)
+    modules: dict[str, ast.Module] = {target: head}
+    packages: set[str] = set()
+    test_modules: set[str] = set()
+    findings: list[ReaderFinding] = []
+    for path in tracked_files(repo):
+        if not path.endswith(".py"):
+            continue
+        source = resolve_inside(repo, path, "Python source")
+        if source.name == "__init__.py" and source.parent in (*roots, repo):
+            continue
+        name = module_name(source, (*roots, repo))
+        if source.name == "__init__.py":
+            packages.add(name)
+        if path == file:
+            continue
+        if _test_file(Path(path), tests):
+            test_modules.add(name)
+        try:
+            modules[name] = ast.parse(source.read_bytes(), filename=path)
+        except SyntaxError, ValueError:
+            findings.append(
+                ReaderFinding(f"cannot check readers in unparseable `{path}`", None, None)
+            )
+    return findings + repository_findings(base, target, modules, additions, packages, test_modules)

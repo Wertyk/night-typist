@@ -3,9 +3,10 @@ import { join, resolve } from "node:path";
 import { git } from "../git-workbench/index.ts";
 import { writeJson } from "../journal/index.ts";
 import { childEnv, privateTemp } from "../process.ts";
+import { type PythonOptions, pythonFlags } from "../witness-cli/python.ts";
 
 export const root = resolve(import.meta.dirname, "../../../..");
-export type RoomOptions = {
+export type RoomOptions = PythonOptions & {
   witnessProject?: string;
   minPython: string;
   tests: string[];
@@ -36,6 +37,7 @@ export async function room(state: string, path: string, options: RoomOptions) {
   const args = [
     "--min-python",
     options.minPython,
+    ...pythonFlags(options),
     ...options.tests.flatMap((t) => ["--tests", t]),
     ...(options.pythonPath.length === 1 && options.pythonPath[0] === "."
       ? []

@@ -10,3 +10,4 @@ export * from "./sonar-gate/index.ts";
 export * from "./sqlite-state/index.ts";
 export * from "./tirion-typist/index.ts";
 export * from "./witness-cli/index.ts";
+export { managedPython, missingPython } from "./witness-cli/python.ts";

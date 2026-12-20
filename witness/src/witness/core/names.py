@@ -48,6 +48,7 @@ _TYPING_INTRODUCED: dict[str, tuple[int, int]] = {
     "ReadOnly": (3, 13),
 }
 
+_HINT_MODULES = ("typing", "collections.abc")
 _COLLECTIONS_INTRODUCED: dict[str, tuple[int, int]] = {
     "Collection": (3, 6),
     "Reversible": (3, 6),
@@ -71,11 +72,13 @@ def all_names(tree: ast.Module) -> set[str]:
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             names.add(node.name)
         elif isinstance(node, ast.alias):
-            names.add(node.asname or node.name)
+            names.add(node.asname or node.name.split(".")[0])
         elif isinstance(node, ast.keyword) and node.arg is not None:
             names.add(node.arg)
-        elif isinstance(node, ast.ExceptHandler) and node.name is not None:
+        elif isinstance(node, (ast.ExceptHandler, ast.MatchAs, ast.MatchStar)) and node.name:
             names.add(node.name)
+        elif isinstance(node, (ast.Global, ast.Nonlocal)):
+            names.update(node.names)
     return names
 
 
@@ -129,11 +132,7 @@ def is_future_annotations(node: ast.stmt) -> bool:
 
 
 def _is_typing_import(node: ast.stmt) -> bool:
-    return (
-        isinstance(node, ast.ImportFrom)
-        and node.level == 0
-        and node.module in ("typing", "collections.abc")
-    )
+    return isinstance(node, ast.ImportFrom) and node.level == 0 and node.module in _HINT_MODULES
 
 
 def _is_type_checking_block(node: ast.stmt) -> bool:
@@ -194,7 +193,7 @@ def _qualified_name(expr: ast.expr, bindings: dict[str, str]) -> str:
 
 def _eager_reference_supported(name: str, minimum: tuple[int, int]) -> bool:
     module, _, attr = name.rpartition(".")
-    if module in ("typing", "collections.abc"):
+    if module in _HINT_MODULES:
         return typing_name_available(module, attr, minimum)
     if module in ("", "builtins") and attr in ("ExceptionGroup", "BaseExceptionGroup"):
         return minimum >= (3, 11)
@@ -237,6 +236,35 @@ def _imports_available(node: ast.ImportFrom, minimum: tuple[int, int]) -> bool:
     return all(typing_name_available(module, alias.name, minimum) for alias in node.names)
 
 
+def simple_hint(hint: ast.expr) -> bool:
+    """The expression subset allowed to be evaluated or postponed without a review."""
+    safe = (
+        ast.Name,
+        ast.Load,
+        ast.Attribute,
+        ast.Subscript,
+        ast.Constant,
+        ast.Tuple,
+        ast.BinOp,
+        ast.BitOr,
+    )
+    return all(isinstance(n, safe) for n in ast.walk(hint))
+
+
+def _typevar_error(
+    node: ast.Assign, minimum: tuple[int, int], bindings: dict[str, str]
+) -> str | None:
+    assert isinstance(node.value, ast.Call)
+    if any(k.arg is None for k in node.value.keywords):
+        return "logic_changed"
+    args = [*node.value.args, *(k.value for k in node.value.keywords)]
+    if not all(map(simple_hint, args)):
+        return "logic_changed"
+    if not _typevar_supported(node, minimum, bindings):
+        return "unavailable_import"
+    return None
+
+
 def classify_addition(
     node: ast.stmt,
     base_names: set[str],
@@ -262,7 +290,7 @@ def classify_addition(
         return "logic_changed"
     if is_future_annotations(node):
         assert isinstance(node, ast.ImportFrom)
-        if len(node.names) != 1:
+        if len(node.names) != 1 or node.names[0].asname:
             return "logic_changed"
         return _collision(node, base_names)
     if _is_typing_import(node):
@@ -270,14 +298,44 @@ def classify_addition(
         if not _imports_available(node, min_python):
             return "unavailable_import"
         return _collision(node, base_names)
+    if isinstance(node, ast.Import) and all(a.name in _HINT_MODULES for a in node.names):
+        return _collision(node, base_names)
     if _is_type_checking_block(node):
         return _collision(node, base_names)
     if _is_typevar_assignment(node):
         assert isinstance(node, ast.Assign)
-        if not _typevar_supported(node, min_python, bindings or {}):
-            return "unavailable_import"
-        return _collision(node, base_names)
+        return _typevar_error(node, min_python, bindings or {}) or _collision(node, base_names)
     return "logic_changed"
+
+
+def genuine_typing_binding(tree: ast.Module, name: str, line: int) -> bool:
+    """A guard or factory must be imported before use and must not be rebound."""
+    imports = [
+        n
+        for n in tree.body
+        if isinstance(n, ast.ImportFrom)
+        and n.lineno < line
+        and not n.level
+        and n.module == "typing"
+        and any(a.name == name and not a.asname for a in n.names)
+    ]
+    if not imports:
+        return False
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and node.id == name and not isinstance(node.ctx, ast.Load):
+            return False
+        if (
+            isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
+            and node.name == name
+        ):
+            return False
+        if (
+            isinstance(node, ast.alias)
+            and (node.asname or node.name) == name
+            and node not in imports[-1].names
+        ):
+            return False
+    return True
 
 
 def _collision(node: ast.stmt, base_names: set[str]) -> str | None:

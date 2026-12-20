@@ -33,16 +33,17 @@ from witness.checks import (
     run_tests,
 )
 from witness.checks.git import resolve_inside
+from witness.checks.imports import ImportMatrix, compare_imports
 from witness.checks.preview import preview_commit
 from witness.checks.recorder import Violation
-from witness.checks.sources import module_name, source_roots
+from witness.checks.sources import repository_readers
 from witness.core import (
     CompareResult,
+    added_names,
     all_names,
     annotation_reader_findings,
     any_count,
     ast_sha256,
-    bare_annotations,
     classify_addition,
     comment_list,
     compare,
@@ -55,7 +56,9 @@ from witness.core import (
     strip_annotations,
 )
 from witness.core.annotations import first_changed_hint
-from witness.core.names import import_bindings, is_future_annotations
+from witness.core.names import genuine_typing_binding, import_bindings, is_future_annotations
+from witness.core.readers import postponement_findings
+from witness.core.syntax import Source, preserved_preamble
 from witness.errors import WitnessError
 from witness.survey import survey
 
@@ -75,7 +78,10 @@ class _EvidencePaths:
 def _parse_min_python(value: str) -> tuple[int, int]:
     try:
         major, minor = value.split(".", 1)
-        return (int(major), int(minor))
+        version = int(major), int(minor)
+        if not (3, 7) <= version <= (3, 14):
+            raise ValueError(value)
+        return version
     except ValueError as exc:
         raise argparse.ArgumentTypeError(
             f"invalid --min-python {value!r}; expected e.g. 3.7"
@@ -354,8 +360,10 @@ def _parse_trees(
     """Parse both versions; return ``None`` (recording a syntax rejection) on failure."""
 
     try:
-        base_tree = parse_source(base_bytes.decode("utf-8"), min_python)
-        head_tree = parse_source(head_bytes.decode("utf-8"), min_python)
+        base = Source.read(base_bytes)
+        head = Source.read(head_bytes)
+        base_tree = parse_source(base.text, min_python)
+        head_tree = parse_source(head.text, min_python)
     except SyntaxError as exc:
         checks.append(Check(name="syntax", status="failed"))
         reasons.append(
@@ -369,15 +377,24 @@ def _parse_trees(
         )
         return None
     checks.append(Check(name="syntax", status="passed"))
+    if not base.same_format(head) or not preserved_preamble(base_tree, head_tree):
+        reasons.append(
+            Reason(
+                "logic_changed",
+                "Restore the encoding, BOM, line endings and docstrings. "
+                "Place future imports after the module docstring and before code.",
+                None,
+                None,
+            )
+        )
+    _check_comments(base.text, head.text, checks, reasons)
     return base_tree, head_tree
 
 
-def _check_comments(
-    base_bytes: bytes, head_bytes: bytes, checks: list[Check], reasons: list[Reason]
-) -> None:
+def _check_comments(base: str, head: str, checks: list[Check], reasons: list[Reason]) -> None:
     """Comments must be byte-for-byte identical, or the change is rejected."""
 
-    if comment_list(base_bytes.decode("utf-8")) != comment_list(head_bytes.decode("utf-8")):
+    if comment_list(base) != comment_list(head):
         checks.append(Check(name="comments", status="failed"))
         reasons.append(
             Reason(
@@ -394,16 +411,25 @@ def _check_comments(
         checks.append(Check(name="comments", status="passed"))
 
 
+def _check_typing_binding(head: ast.Module, addition: ast.stmt) -> bool:
+    if isinstance(addition, ast.If):
+        return genuine_typing_binding(head, "TYPE_CHECKING", addition.lineno)
+    if isinstance(addition, ast.Assign):
+        return genuine_typing_binding(head, "TypeVar", addition.lineno)
+    return True
+
+
 def _classify_comparison(
     comparison: CompareResult,
     base_names: set[str],
-    bindings: dict[str, str],
+    head: ast.Module,
     min_python: tuple[int, int],
     reasons: list[Reason],
-) -> bool:
-    """Reject removals/replacements and disallowed additions; return whether it passed."""
+) -> set[str]:
+    """Reject structural changes and return the new runtime bindings."""
 
-    ok = True
+    bindings = import_bindings(head)
+    names: set[str] = set()
     if comparison.removals or comparison.replacements:
         reasons.append(
             Reason(
@@ -416,14 +442,17 @@ def _classify_comparison(
                 function=comparison.first_function,
             )
         )
-        ok = False
     for addition in comparison.additions:
         code = classify_addition(addition, base_names, min_python, bindings=bindings)
+        if code is None and not _check_typing_binding(head, addition):
+            code = "logic_changed"
         if code is not None:
             reasons.append(_addition_reason(code, addition))
-            ok = False
             break
-    return ok
+        base_names.update(added_names(addition))
+        if not isinstance(addition, ast.If):
+            names.update(added_names(addition))
+    return names
 
 
 def _check_same_program(
@@ -432,44 +461,61 @@ def _check_same_program(
     min_python: tuple[int, int],
     checks: list[Check],
     reasons: list[Reason],
-) -> None:
-    """Reject added bare annotations and any stripped-tree difference."""
-
-    base_bare = bare_annotations(base_tree)
-    head_bare = bare_annotations(head_tree)
-    for name, line in sorted(head_bare.items(), key=lambda item: item[1]):
-        if name not in base_bare:
-            reasons.append(
-                Reason(
-                    code="bare_annotation",
-                    message=(
-                        f"Remove the bare annotation `{name}: ...`; it can make a name local "
-                        "or add a dataclass field. Annotate an existing assignment instead."
-                    ),
-                    line=line,
-                    function=None,
-                )
-            )
-    bare_ok = all(name in base_bare for name in head_bare)
-
+) -> set[str]:
+    """Keep bare declarations in the comparison, including conditional and nested sites."""
     comparison = compare(strip_annotations(base_tree), strip_annotations(head_tree))
-    base_names = all_names(base_tree)
-    same_ok = _classify_comparison(
-        comparison, base_names, import_bindings(head_tree), min_python, reasons
+    changed = [*comparison.additions, *comparison.removals]
+    for old, new in comparison.replacements:
+        changed.extend((*new, *old))
+    bare = next(
+        (
+            node
+            for stmt in changed
+            for node in ast.walk(stmt)
+            if isinstance(node, ast.AnnAssign) and node.value is None
+        ),
+        None,
     )
-    future_ok = _check_future_import(base_tree, head_tree, min_python, reasons)
-    passed = same_ok and bare_ok and future_ok
+    if bare:
+        _check_future_import(base_tree, head_tree, min_python, reasons)
+        reasons.append(
+            Reason(
+                "bare_annotation",
+                "Remove new bare declarations and restore "
+                f"`{ast.unparse(bare.target)}` to its original scope and position. "
+                "Annotate an existing assignment instead.",
+                bare.lineno,
+                None,
+            )
+        )
+    names = _classify_comparison(comparison, all_names(base_tree), head_tree, min_python, reasons)
+    if not bare:
+        _check_future_import(base_tree, head_tree, min_python, reasons)
+    passed = not any(r.code in REJECTION_CODES for r in reasons)
     checks.append(Check(name="same_program", status="passed" if passed else "failed"))
+    return names
 
 
 def _check_runtime_readers(
-    base_tree: ast.Module, head_tree: ast.Module, reasons: list[Reason]
+    base_tree: ast.Module,
+    head_tree: ast.Module,
+    reasons: list[Reason],
+    repo: Path,
+    paths: _EvidencePaths,
+    additions: set[str],
 ) -> None:
     """Record runtime-reader findings, which lead to needs_human unless already rejected."""
 
     findings = annotation_reader_findings(head_tree)
     if _has_future(head_tree) and not _has_future(base_tree):
         findings.extend(dynamic_exec_findings(head_tree))
+        findings.extend(postponement_findings(base_tree))
+    if not any(r.code in REJECTION_CODES for r in reasons):
+        findings.extend(
+            repository_readers(
+                repo, paths.file, paths.python_path, base_tree, head_tree, additions, paths.tests
+            )
+        )
     findings.extend(runtime_class_findings(base_tree, head_tree))
     findings.extend(singledispatch_findings(base_tree, head_tree))
     for finding in findings:
@@ -490,26 +536,41 @@ def _run_evidence_checks(
     head_tree: ast.Module,
     checks: list[Check],
     reasons: list[Reason],
-) -> set[str]:
-    """Run mypy and the tests/recorder; return the witnessed function qualnames."""
+    matrix: ImportMatrix,
+    additions: set[str],
+) -> tuple[set[str], list[str]]:
+    """Gather evidence only for structurally valid candidates."""
 
     if any(r.code in REJECTION_CODES for r in reasons):
         checks.extend(
             [
+                Check(name="imports", status="skipped"),
                 Check(name="mypy", status="skipped"),
                 Check(name="tests", status="skipped"),
                 Check(name="runtime_evidence", status="skipped"),
             ]
         )
-        return set()
+        return set(), []
     for tests in paths.tests:
         resolve_inside(repo, tests, "--tests")
-    module_name(resolve_inside(repo, paths.file, "--file"), source_roots(repo, paths.python_path))
     with TemporaryDirectory(prefix="witness-base-") as directory:
-        base_dir = Path(directory)
-        export_tree(repo, base, base_dir)
+        base_dir = export_tree(repo, base, Path(directory))
+        # A target can write files during import. Neither the checkout nor the
+        # base copy used by the tests should inherit a probe's side effects.
+        with TemporaryDirectory(prefix="witness-imports-") as temp:
+            before = export_tree(repo, base, Path(temp) / "base")
+            after = export_tree(repo, "HEAD", Path(temp) / "head")
+            versions, findings = compare_imports(
+                before, after, paths.file, paths.python_path, matrix, additions
+            )
+        checks.append(Check("imports", "failed" if findings else "passed"))
         _check_mypy(repo, paths, base_dir, head_tree, checks, reasons)
-        return _check_tests_and_recorder(repo, paths, base_dir, checks, reasons)
+        witnessed = _check_tests_and_recorder(repo, paths, base_dir, checks, reasons)
+        if not any(r.code in REJECTION_CODES for r in reasons):
+            reasons.extend(findings)
+        else:
+            reasons.extend(r for r in findings if r.code == "import_failed")
+        return witnessed, versions
 
 
 def certify(args: argparse.Namespace) -> Certificate:
@@ -518,6 +579,7 @@ def certify(args: argparse.Namespace) -> Certificate:
     base: str = args.base
     head: str = args.head
     min_python: tuple[int, int] = args.min_python
+    matrix = ImportMatrix.parse(min_python[1], args.static_only, args.interpreter)
     paths = _EvidencePaths(file, tuple(args.tests or ["tests"]), tuple(args.python_path or ["."]))
 
     checks: list[Check] = []
@@ -543,13 +605,14 @@ def certify(args: argparse.Namespace) -> Certificate:
         return _certificate(args, head_bytes, "rejected", checks, reasons, min_python, [], 0, None)
     base_tree, head_tree = trees
 
-    _check_comments(base_bytes, head_bytes, checks, reasons)
-    _check_same_program(base_tree, head_tree, min_python, checks, reasons)
-    _check_runtime_readers(base_tree, head_tree, reasons)
+    additions = _check_same_program(base_tree, head_tree, min_python, checks, reasons)
+    _check_runtime_readers(base_tree, head_tree, reasons, repo, paths, additions)
 
     summaries = function_summaries(head_tree)
     count = any_count(head_tree)
-    witnessed = _run_evidence_checks(repo, paths, base, head_tree, checks, reasons)
+    witnessed, versions = _run_evidence_checks(
+        repo, paths, base, head_tree, checks, reasons, matrix, additions
+    )
 
     functions = [
         FunctionRecord(
@@ -563,9 +626,12 @@ def certify(args: argparse.Namespace) -> Certificate:
 
     verdict = decide_verdict(checks, reasons)
 
-    return _certificate(
+    certificate = _certificate(
         args, head_bytes, verdict, checks, reasons, min_python, functions, count, head_tree
     )
+    certificate.imported_versions = versions
+    certificate.static_only_versions = list(matrix.static_only)
+    return certificate
 
 
 def _certificate(
@@ -658,6 +724,26 @@ def build_parser() -> argparse.ArgumentParser:
     survey_parser.add_argument(
         "--tests", action="append", help="validate a test path without running it (repeatable)"
     )
+    survey_parser.add_argument(
+        "--min-python",
+        type=_parse_min_python,
+        help="preflight the promised matrix instead of listing all installed interpreters",
+    )
+    for command in (certify_parser, preview_parser, survey_parser):
+        command.add_argument(
+            "--interpreter",
+            action="append",
+            default=[],
+            metavar="3.x=/absolute/path",
+            help="use only the specified interpreters instead of discovering with uv (repeatable)",
+        )
+        command.add_argument(
+            "--static-only",
+            action="append",
+            default=[],
+            metavar="3.x",
+            help="apply static rules but waive the import pair for this Python (repeatable)",
+        )
     for command in (certify_parser, preview_parser, survey_parser, compare_parser):
         command.add_argument(
             "--python-path", action="append", help="source root (repeatable; default: .)"
@@ -685,8 +771,13 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(report, indent=2))
             return 0
         if args.command == "survey":
+            matrix = None
+            if args.min_python or args.interpreter or args.static_only:
+                matrix = ImportMatrix.parse(
+                    (args.min_python or (3, 7))[1], args.static_only, args.interpreter
+                )
             inventory = survey(
-                Path(args.repo), args.files, args.python_path or ["."], args.tests or []
+                Path(args.repo), args.files, args.python_path or ["."], args.tests or [], matrix
             )
             print(json.dumps(inventory, indent=2))
             return 0

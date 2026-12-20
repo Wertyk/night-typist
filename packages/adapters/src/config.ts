@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { Misconfiguration } from "./failures.ts";
 import { readJson } from "./journal/index.ts";
+import { type PythonOptions, pythonVersion, staticOnlyPython } from "./witness-cli/python.ts";
 
 const paths = z
   .array(
@@ -10,16 +11,26 @@ const paths = z
       .refine((p) => !p.startsWith("/") && !p.split("/").includes("..")),
   )
   .nonempty();
-const target = z.object({
-  name: z.string().regex(/^[a-zA-Z0-9][\w.-]*$/),
-  fork: z.string().regex(/^[\w.-]+\/[\w.-]+$/),
-  base: z.string().regex(/^\w[\w./-]*$/),
-  project: z.string().min(1),
-  files: paths,
-  tests: paths,
-  pythonPath: paths.default(["."]),
-  minPython: z.string().regex(/^3\.\d+$/),
-  maxFunctions: z.number().int().min(1).max(5),
+export const recordedTarget = z
+  .object({
+    name: z.string().regex(/^[a-zA-Z0-9][\w.-]*$/),
+    fork: z.string().regex(/^[\w.-]+\/[\w.-]+$/),
+    base: z.string().regex(/^\w[\w./-]*$/),
+    project: z.string().min(1),
+    files: paths,
+    tests: paths,
+    pythonPath: paths.default(["."]),
+    minPython: pythonVersion,
+    staticOnlyPython,
+    maxFunctions: z.number().int().min(1).max(5),
+  })
+  .refine(
+    ({ minPython, staticOnlyPython }) =>
+      !staticOnlyPython ||
+      staticOnlyPython.every((v) => Number(v.slice(2)) >= Number(minPython.slice(2))),
+    { path: ["staticOnlyPython"], message: "Must be within the promised Python versions" },
+  );
+const target = recordedTarget.safeExtend({
   email: z
     .string()
     .regex(/^[\w.+-]+@users\.noreply\.github\.com$/)
@@ -28,18 +39,7 @@ const target = z.object({
   recordings: z.string().optional(),
   witnessProject: z.string().default("witness"),
 });
-export const recordedTarget = target.pick({
-  name: true,
-  fork: true,
-  base: true,
-  project: true,
-  files: true,
-  tests: true,
-  pythonPath: true,
-  minPython: true,
-  maxFunctions: true,
-});
-export type Target = z.infer<typeof target>;
+export type Target = z.infer<typeof target> & PythonOptions;
 export type ShiftConfig = {
   tokenBudget: number;
   targets: (Target | { name: string; error: string })[];

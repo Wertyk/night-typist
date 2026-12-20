@@ -6,6 +6,8 @@ import { parseArgs } from "node:util";
 import {
   acquireLock,
   fileJournal,
+  managedPython,
+  missingPython,
   processInspectionEnv,
   type Recording,
   readRecording,
@@ -26,11 +28,22 @@ export function requirements(node: number, uv: boolean) {
   if (!uv) return "Install uv (brew install uv or pipx install uv).";
   return null;
 }
-async function prepare() {
+async function prepare(target: Recording["target"]) {
   const version = await command("uv", ["--version"], witnessProject);
   if (version.refused) throw new Error(version.stderr);
   const missing = requirements(Number.parseInt(process.versions.node, 10), version.code === 0);
   if (missing) throw new Error(missing);
+  const versions = missingPython(target, await managedPython(witnessProject, childEnv().TMPDIR));
+  if (versions.length) {
+    console.log(
+      `The Witness imports the module on every promised Python: downloading ${versions.join(", ")} with uv, about ${versions.length * 30} MB, once.`,
+    );
+    const install = await command("uv", ["python", "install", ...versions], witnessProject, {}, 0);
+    if (install.code !== 0)
+      throw new Error(
+        `Could not download Python ${versions.join(", ")}: ${install.stderr.trim()}\nRetry with uv python install ${versions.join(" ")}.`,
+      );
+  }
   console.log("Preparing the Witness (uv sync --frozen). The first run downloads Python packages.");
   const sync = await command("uv", ["sync", "--frozen"], witnessProject, {}, 0);
   if (sync.code !== 0) throw new Error(`Witness setup failed: ${sync.stderr.trim()}`);
@@ -121,9 +134,9 @@ export async function judge(args: string[], root = process.cwd()) {
       `Pull the plug: Ctrl+C in this window or kill -9 ${process.pid} from another. No cleanup. Restart with pnpm judge:plug.`,
     );
   return await withShiftTemp(root, "judge", async () => {
-    if (!process.send || !process.env.JUDGE_WORKER) await prepare();
     const file = resolve(root, "shifts/judge/recording.json"),
       data = readRecording(file);
+    if (!process.send || !process.env.JUDGE_WORKER) await prepare(data.target);
     console.log(`Replay of ${data.shift}, ${data.target.fork} (${data.startedAt.slice(0, 10)}).`);
     if (data.batches.some((b) => b.briefSource === "selection"))
       console.log(

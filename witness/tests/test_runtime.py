@@ -26,7 +26,9 @@ def test_certifies_when_tests_pass_and_witnesses_the_function(tmp_path: Path) ->
         base_files=_files(test_body),
         head_files=_files(test_body),
     )
-    code, cert, err = run_certify(repo, base_sha, head_sha, "pkg/mod.py", tests="pkg/test_mod.py")
+    code, cert, err = run_certify(
+        repo, base_sha, head_sha, "pkg/mod.py", min_python="3.11", tests="pkg/test_mod.py"
+    )
     assert code == 0, (code, cert, err)
     assert cert is not None
     assert cert["verdict"] == "certified"
@@ -47,7 +49,9 @@ def test_rejects_a_new_test_failure(tmp_path: Path) -> None:
         base_files=_files(test_body),
         head_files=_files(test_body),
     )
-    code, cert, err = run_certify(repo, base_sha, head_sha, "pkg/mod.py", tests="pkg/test_mod.py")
+    code, cert, err = run_certify(
+        repo, base_sha, head_sha, "pkg/mod.py", min_python="3.11", tests="pkg/test_mod.py"
+    )
     assert code == 1, (code, cert, err)
     assert cert is not None
     assert cert["verdict"] == "rejected"
@@ -65,7 +69,9 @@ def test_rejects_a_hint_contradicted_at_runtime(tmp_path: Path) -> None:
         base_files=_files(test_body),
         head_files=_files(test_body),
     )
-    code, cert, err = run_certify(repo, base_sha, head_sha, "pkg/mod.py", tests="pkg/test_mod.py")
+    code, cert, err = run_certify(
+        repo, base_sha, head_sha, "pkg/mod.py", min_python="3.11", tests="pkg/test_mod.py"
+    )
     assert code == 1, (code, cert, err)
     assert cert is not None
     assert cert["verdict"] == "rejected"
@@ -96,7 +102,9 @@ def test_refusing_a_wrong_argument_is_not_a_contradiction(tmp_path: Path, async_
         head=_FUTURE + body.replace("f(x)", "f(x: int)"),
         base_files=_files(test_body),
     )
-    code, cert, err = run_certify(repo, old, new, "pkg/mod.py", tests="pkg/test_mod.py")
+    code, cert, err = run_certify(
+        repo, old, new, "pkg/mod.py", min_python="3.11", tests="pkg/test_mod.py"
+    )
     assert code == 0, (cert, err)
     assert cert is not None
     assert cert["functions"][0]["witnessed"] is False
@@ -107,7 +115,9 @@ def test_preexisting_failure_is_not_new(tmp_path: Path) -> None:
     repo, old, new = make_repo(
         tmp_path, base=_MOD_BASE, head=_MOD_HEAD, base_files=_files(test_body)
     )
-    code, cert, err = run_certify(repo, old, new, "pkg/mod.py", tests="pkg/test_mod.py")
+    code, cert, err = run_certify(
+        repo, old, new, "pkg/mod.py", min_python="3.11", tests="pkg/test_mod.py"
+    )
     assert code == 0, (cert, err)
 
 
@@ -122,7 +132,9 @@ def test_rejects_hint_contradicted_in_recursion(tmp_path: Path) -> None:
         base_files=_files(test_body),
         head_files=_files(test_body),
     )
-    code, cert, _err = run_certify(repo, base_sha, head_sha, "pkg/mod.py", tests="pkg/test_mod.py")
+    code, cert, _err = run_certify(
+        repo, base_sha, head_sha, "pkg/mod.py", min_python="3.11", tests="pkg/test_mod.py"
+    )
     assert code == 1, (code, cert, _err)
     assert cert is not None
     assert cert["verdict"] == "rejected"
@@ -146,7 +158,9 @@ def test_rejects_hint_contradicted_in_coroutine(tmp_path: Path) -> None:
         base_files=_files(test_body),
         head_files=_files(test_body),
     )
-    code, cert, _err = run_certify(repo, base_sha, head_sha, "pkg/mod.py", tests="pkg/test_mod.py")
+    code, cert, _err = run_certify(
+        repo, base_sha, head_sha, "pkg/mod.py", min_python="3.11", tests="pkg/test_mod.py"
+    )
     assert code == 1, (code, cert, _err)
     assert cert is not None
     assert cert["verdict"] == "rejected"
@@ -175,7 +189,9 @@ def test_interleaved_generators_attribute_the_violation(tmp_path: Path) -> None:
         base_files=_files(test_body),
         head_files=_files(test_body),
     )
-    code, cert, _err = run_certify(repo, base_sha, head_sha, "pkg/mod.py", tests="pkg/test_mod.py")
+    code, cert, _err = run_certify(
+        repo, base_sha, head_sha, "pkg/mod.py", min_python="3.11", tests="pkg/test_mod.py"
+    )
     assert code == 1, (code, cert, _err)
     assert cert is not None
     assert cert["verdict"] == "rejected"
@@ -201,7 +217,9 @@ def test_abandoned_generator_does_not_steal_a_later_violation(tmp_path: Path) ->
         base_files=_files(test_body),
         head_files=_files(test_body),
     )
-    code, cert, _err = run_certify(repo, base_sha, head_sha, "pkg/mod.py", tests="pkg/test_mod.py")
+    code, cert, _err = run_certify(
+        repo, base_sha, head_sha, "pkg/mod.py", min_python="3.11", tests="pkg/test_mod.py"
+    )
     assert code == 1, (code, cert, _err)
     assert cert is not None
     assert cert["verdict"] == "rejected"
@@ -221,7 +239,9 @@ def test_no_tests_collected_exits_two(tmp_path: Path) -> None:
         base_files=_files(test_body),
         head_files=_files(test_body),
     )
-    code, cert, _err = run_certify(repo, base_sha, head_sha, "pkg/mod.py", tests="pkg/test_mod.py")
+    code, cert, _err = run_certify(
+        repo, base_sha, head_sha, "pkg/mod.py", min_python="3.11", tests="pkg/test_mod.py"
+    )
     assert code == 2, (code, cert, _err)
     assert cert is None
 
@@ -242,7 +262,9 @@ def test_recorder_does_not_keep_returned_frames_alive(tmp_path: Path) -> None:
         head=_FUTURE + body.replace("(self):", "(self) -> None:"),
         base_files=_files(test_body),
     )
-    code, cert, err = run_certify(repo, old, new, "pkg/mod.py", tests="pkg/test_mod.py")
+    code, cert, err = run_certify(
+        repo, old, new, "pkg/mod.py", min_python="3.11", tests="pkg/test_mod.py"
+    )
     assert code == 0, (cert, err)
     assert cert is not None
     assert cert["functions"][0]["witnessed"] is True
@@ -264,7 +286,9 @@ def test_function_that_only_raises_is_not_witnessed(tmp_path: Path) -> None:
         base_files=_files(test_body),
         head_files=_files(test_body),
     )
-    code, cert, _err = run_certify(repo, base_sha, head_sha, "pkg/mod.py", tests="pkg/test_mod.py")
+    code, cert, _err = run_certify(
+        repo, base_sha, head_sha, "pkg/mod.py", min_python="3.11", tests="pkg/test_mod.py"
+    )
     assert code == 0, (code, cert, _err)
     assert cert is not None
     assert cert["verdict"] == "certified"

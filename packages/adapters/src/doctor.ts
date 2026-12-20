@@ -9,6 +9,7 @@ import { githubForge } from "./github-forge/index.ts";
 import { removeTemporary } from "./housekeeping.ts";
 import { command } from "./process.ts";
 import { witnessCli } from "./witness-cli/index.ts";
+import { type Interpreters, missingPython, surveyedPython } from "./witness-cli/python.ts";
 
 function requireCheck(ok: unknown, reason: string) {
   if (!ok) throw new Misconfiguration(reason);
@@ -43,6 +44,19 @@ async function sonarApp(github: Github, { fork, base }: Target) {
     for (const pr of pulls) if (await inspect(pr.head)) return true;
     if (pulls.length < 100) return false;
   }
+}
+
+function checkInterpreters(
+  target: Target,
+  survey: { interpreters?: Interpreters; availableVersions?: string[] },
+) {
+  const paths = survey.interpreters;
+  const available = paths ? Object.keys(paths) : survey.availableVersions;
+  // The CLI has checked the range. Cross-check any returned inventory before pinning it.
+  if (!available) return;
+  const missing = missingPython(target, available);
+  requireCheck(!missing.length, `Missing Python interpreter for ${missing.join(", ")}.`);
+  if (paths) target[surveyedPython] = paths;
 }
 
 export function prerequisites(
@@ -167,11 +181,12 @@ export function prerequisites(
           `https://github.com/${target.fork}.git`,
           repo,
         );
-        const survey = await witnessCli({ ...target, repo }).survey();
+        const survey = await witnessCli({ ...target, repo }).survey(true);
         requireCheck(
           survey.sha === sha && survey.files.length,
           "Survey did not match the base commit.",
         );
+        checkInterpreters(target, survey);
         return `${survey.files.length} files at ${sha}`;
       } finally {
         await removeTemporary(temp, system.journal);

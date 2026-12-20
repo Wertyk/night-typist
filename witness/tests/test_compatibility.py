@@ -75,9 +75,9 @@ def test_future_rule_includes_changed_and_added_hints(
     ("base", "head", "minimum"),
     [
         ("def f(x): pass", "def f(x: int | None): pass", "3.14"),
-        (_FUTURE + "def f(x): pass", _FUTURE + "def f(x: int | None): pass", "3.7"),
-        ("x: int = 1", "from typing import List\nx: int = 1", "3.7"),
-        ("def f(x: int): pass", "def f(x): pass", "3.7"),
+        (_FUTURE + "def f(x): pass", _FUTURE + "def f(x: int | None): pass", "3.11"),
+        ("x: int = 1", "from typing import List\nx: int = 1", "3.11"),
+        ("def f(x: int): pass", "def f(x): pass", "3.11"),
     ],
 )
 def test_no_new_future_needed(tmp_path: Path, base: str, head: str, minimum: str) -> None:
@@ -126,13 +126,21 @@ def test_aliased_import_checks_original_name_before_collisions() -> None:
     assert classify_addition(node, {"S"}, (3, 11)) == "name_collision"
 
 
+@pytest.mark.parametrize(
+    "arg", ["get_bound()", "(obj := int)", "(int if condition else str)", "(int + str)"]
+)
+def test_typevars_are_not_an_arbitrary_expression_escape(arg: str) -> None:
+    stmt = parse_source(f'_T = TypeVar("_T", bound={arg})', (3, 14)).body[0]
+    assert classify_addition(stmt, set(), (3, 14)) == "logic_changed"
+
+
 def test_future_does_not_postpone_aliased_typevar_bound(tmp_path: Path) -> None:
     body = "import collections.abc as abc\n"
     head = (
         _FUTURE + body + 'from typing import TypeVar\n_T = TypeVar("_T", bound=abc.Iterable[int])\n'
     )
     repo, old, new = make_repo(tmp_path, base=body, head=head)
-    code, cert, err = run_certify(repo, old, new, "pkg/mod.py")
+    code, cert, err = run_certify(repo, old, new, "pkg/mod.py", min_python="3.7")
     assert code == 1, (cert, err)
     assert cert is not None
     assert "TypeVar" in cert["reasons"][0]["message"]
@@ -145,7 +153,7 @@ def test_future_does_not_postpone_typevar_bound(tmp_path: Path) -> None:
         '_T = TypeVar("_T", bound=Items[int])\n'
     )
     repo, old, new = make_repo(tmp_path, base="", head=head)
-    code, cert, err = run_certify(repo, old, new, "pkg/mod.py")
+    code, cert, err = run_certify(repo, old, new, "pkg/mod.py", min_python="3.7")
     assert code == 1, (cert, err)
     assert cert is not None
     assert "TypeVar" in cert["reasons"][0]["message"]

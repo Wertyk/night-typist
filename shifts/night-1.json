@@ -61,6 +61,7 @@
       "files": ["boltons/*.py"],
       "tests": ["tests"],
       "minPython": "3.7",
+      "staticOnlyPython": ["3.7"],
       "maxFunctions": 3
     }
   ]

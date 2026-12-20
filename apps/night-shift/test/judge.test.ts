@@ -181,7 +181,13 @@ it("accepts a group-writable uv and bin directory and reports a failed frozen in
   vi.stubEnv("PATH", bin);
   writeFileSync(
     uv,
-    '#!/bin/sh\nif [ "$1" = --version ]; then exit 0; fi\necho unavailable >&2\nexit 1\n',
+    `#!/bin/sh
+case "$1" in
+  --version) exit 0;;
+  python) echo '[]'; exit 0;;
+esac
+echo unavailable >&2
+exit 1`,
   );
   chmodSync(bin, 0o775);
   chmodSync(uv, 0o775);
@@ -189,7 +195,7 @@ it("accepts a group-writable uv and bin directory and reports a failed frozen in
   expect(existsSync(state)).toBe(false);
 });
 
-it("uses a private judge directory for both uv calls, never the caller's TMPDIR", async () => {
+it("uses a private judge directory for every uv call, never the caller's TMPDIR", async () => {
   const { root } = fixture();
   const log = join(root, "tmpdirs");
   vi.stubEnv("TMPDIR", root);
@@ -199,17 +205,92 @@ it("uses a private judge directory for both uv calls, never the caller's TMPDIR"
     `#!/bin/sh
   echo "$TMPDIR" >> '${log}'
   if [ "$1" = --version ]; then exit 0; fi
+  if [ "$1" = python ]; then echo '[]'; exit 0; fi
   echo 'setup stopped' >&2
   exit 1`,
     { mode: 0o755 },
   );
   await expect(judge([], root)).rejects.toThrow(/setup stopped/);
   const dirs = readFileSync(log, "utf8").trim().split("\n");
-  expect(dirs).toHaveLength(2);
+  expect(dirs).toHaveLength(4);
   for (const dir of dirs) {
     expect(dir.startsWith(join(root, ".local/judge/"))).toBe(true);
     expect(statSync(dir).mode & 0o777).toBe(0o700);
   }
+});
+
+function installed(version: string) {
+  return {
+    implementation: "cpython",
+    variant: "default",
+    version: `${version}.1`,
+    path: process.execPath,
+  };
+}
+
+function provision(inventory: string) {
+  const { root, state } = fixture();
+  const trace = join(root, "trace");
+  vi.stubEnv("PATH", root);
+  vi.spyOn(console, "log").mockImplementation((line) => {
+    if (line.includes("downloading")) writeFileSync(trace, `${line}\n`, { flag: "a" });
+  });
+  writeFileSync(
+    join(root, "uv"),
+    `#!/bin/sh
+  echo "$*" >> '${trace}'
+  case "$1 $2" in
+    '--version ') exit 0;;
+    'python list') echo '${inventory}'; exit 0;;
+    'python install') echo 'network unavailable' >&2; exit 1;;
+    'sync --frozen') echo 'sync reached' >&2; exit 1;;
+  esac
+  exit 2`,
+    { mode: 0o755 },
+  );
+  return { root, state, log: () => readFileSync(trace, "utf8") };
+}
+
+it("announces the missing promised Pythons before one install and explains a download failure", async () => {
+  const { root, state, log } = provision("[]");
+  await expect(judge([], root)).rejects.toThrow(/download.*3\.10.*3\.14.*network unavailable/i);
+  const trace = log();
+  expect(trace).toContain("--only-installed");
+  expect(trace).toContain("--managed-python");
+  expect(trace).toContain("--offline");
+  expect(trace).toMatch(
+    /The Witness imports the module on every promised Python: downloading 3\.10, 3\.11, 3\.12, 3\.13, 3\.14 with uv, about [1-9]\d* MB, once\.?\npython install 3\.10 3\.11 3\.12 3\.13 3\.14\n$/,
+  );
+  expect(existsSync(state)).toBe(false);
+});
+
+it("skips installed and static-only versions, but not other Python implementations or variants", async () => {
+  const { root, log } = provision(
+    JSON.stringify([
+      { ...installed("3.12"), path: relative(resolve("witness"), process.execPath) },
+      { ...installed("3.13"), path: "missing/python" },
+      { ...installed("3.13"), implementation: "pypy" },
+      { ...installed("3.14"), variant: "freethreaded" },
+    ]),
+  );
+  const target = { ...take.target, minPython: "3.11", staticOnlyPython: ["3.11"] };
+  writeJson(join(root, "shifts/judge/recording.json"), { ...take, target });
+  await expect(judge([], root)).rejects.toThrow(/network unavailable/);
+  expect(log()).toMatch(/downloading 3\.13, 3\.14 with uv.*\npython install 3\.13 3\.14\n$/);
+});
+
+it("makes no download or announcement for a complete inventory", async () => {
+  const { root, log } = provision(
+    JSON.stringify(["3.10", "3.11", "3.12", "3.13", "3.14"].map(installed)),
+  );
+  await expect(judge([], root)).rejects.toThrow("sync reached");
+  expect(log()).not.toMatch(/downloading|python install/);
+});
+
+it("does not mistake a malformed inventory for missing interpreters", async () => {
+  const { root, log } = provision("not JSON");
+  await expect(judge([], root)).rejects.toThrow(/uv python list/);
+  expect(log()).not.toContain("python install");
 });
 
 it("refuses an existing public or symlinked judge temp directory", async () => {

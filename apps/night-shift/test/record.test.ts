@@ -32,6 +32,7 @@ async function fixture() {
     files: ["*.py"],
     tests: ["test.py"],
     minPython: "3.10",
+    staticOnlyPython: ["3.10"],
     maxFunctions: 1,
   };
   writeJson(join(root, "shifts/night.json"), { targets: [target] });
@@ -214,6 +215,14 @@ it("captures in journal order, tries retries on fresh bases, validates and leave
     data = readRecording(file);
   expect(data.batches.map((b) => b.batchId)).toEqual(f.ids);
   expect(data.baseSha).toBe(f.base);
+  expect(data.target.staticOnlyPython).toEqual(["3.10"]);
+  expect(data.target).not.toHaveProperty("witnessProject");
+  expect(data.target).not.toHaveProperty("email");
+  for (const version of ["3.9", "3.15", "typo"]) {
+    writeJson(file, { ...data, target: { ...data.target, staticOnlyPython: [version] } });
+    expect(() => readRecording(file)).toThrow(/staticOnlyPython/);
+  }
+  writeJson(file, data);
   expect(data.batches[0]?.attempts[0]?.review).toEqual({ feedback: "Use int" });
   expect(data.batches[0]?.brief).toBe(
     "Careful with [redacted]/dev and [redacted], [redacted]/src and [redacted]",
@@ -266,6 +275,7 @@ it("replays real edits through the supervisor, Witness and reviewer, using the b
     expect(two?.state).toBe("planned");
     expect(one?.attempts.map((a) => a.certificate?.verdict)).toEqual(["rejected", "certified"]);
     expect(one?.attempts[1]?.certificate?.tools).toHaveProperty("mypy");
+    expect(one?.attempts[1]?.certificate?.staticOnlyVersions).toEqual(["3.10"]);
     expect(db.get("dispatch:lib-11111111")).toContain("Careful");
     expect(db.get("review:lib-11111111:1")).toEqual({ feedback: "Use int" });
   } finally {
