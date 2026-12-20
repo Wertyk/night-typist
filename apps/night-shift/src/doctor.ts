@@ -1,4 +1,7 @@
+import { lstatSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
+import { parseEnv } from "node:util";
 import {
   Misconfiguration,
   prerequisites,
@@ -6,6 +9,7 @@ import {
   type ShiftConfig,
   type Target,
 } from "@night-typist/adapters";
+import type { Journal } from "@night-typist/application";
 import { nightModel } from "./agents.ts";
 import { type retryOutages, ShiftEnded } from "./outages.ts";
 
@@ -22,7 +26,23 @@ function needBase(): never {
   throw new Misconfiguration("Missing base commit.");
 }
 
+function warnAboutTokenFile(root: string) {
+  const file = join(root, ".env");
+  try {
+    if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) return;
+    const stored = parseEnv(readFileSync(file, "utf8")).GITHUB_TOKEN;
+    if (stored)
+      console.log(
+        "WARN GITHUB_TOKEN is in .env where the Typist could read it. Start with bin/shift.sh --detach <config> [shift-id], paste the token at the prompt, then delete .env.",
+      );
+  } catch {
+    // An unreadable .env is not a prerequisite. Never log its contents or a parse error.
+  }
+}
+
 type Timing = {
+  crewRoot?: string;
+  journal?: Journal;
   deadline?: number;
   signal?: AbortSignal;
   sleep?: (ms: number) => Promise<void>;
@@ -91,6 +111,7 @@ export async function doctor(
       return "";
     }
   }
+  warnAboutTokenFile(system.crewRoot ?? root);
   await check("GitHub token", checks.token);
   await check("Ollama", checks.ollama);
   await check("Tirion version", checks.tirion);
@@ -112,7 +133,10 @@ export async function doctor(
     const sha = await check(`base ${t.base}`, () => checks.base(t), t.name);
     await check("SonarQube project", sonar.project, t.name);
     await check("quality profile", sonar.profile, t.name);
-    if (sha) await warnIfBlind(t, checks);
+    if (sha) {
+      await check("base protection", () => checks.protection(t), t.name);
+      await warnIfBlind(t, checks);
+    }
     await check("base analysed", baseProbe(sha, sonar, system), t.name);
     await check("Witness", sha ? () => checks.witness(t, sha) : needBase, t.name);
   }

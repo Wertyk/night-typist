@@ -5,6 +5,7 @@ import {
   Misconfiguration,
   type ShiftConfig,
   sqliteState,
+  sweepTemporary,
   type Target,
 } from "@night-typist/adapters";
 import {
@@ -16,7 +17,7 @@ import {
 import type { Active } from "./actions.ts";
 import { createCrew, type ShiftOptions, shiftEvent } from "./crew.ts";
 import { preflight } from "./doctor.ts";
-import { type Progress, runTarget } from "./index.ts";
+import { type Phase, type Progress, runTarget } from "./index.ts";
 import { hash } from "./local.ts";
 import { finishMorning, snapshot } from "./morning.ts";
 import { retryOutages, ShiftEnded } from "./outages.ts";
@@ -38,6 +39,7 @@ async function library(
   progress: Progress,
   journal: Journal,
   deadline: number,
+  phase: Phase,
 ) {
   const state = join(options.state, config.name);
   mkdirSync(state, { recursive: true });
@@ -47,7 +49,7 @@ async function library(
       { ...options, state, config, deadline, journal: scoped(journal, config.name) },
       store,
     );
-    return await runTarget(crew, progress);
+    return await runTarget(crew, progress, phase);
   } finally {
     store.close();
   }
@@ -68,6 +70,8 @@ async function queuedTarget(
     const batches = await store.list();
     // The resumed target can hit the budget before we revisit the other libraries.
     part.data = reportSnapshot(batches, await scoped(journal, target.name).list());
+    if (store.pending().length || batches.some((b) => b.pullRequest?.tree === "unverified"))
+      item.priority = 0;
     const active = store.get<Active>("active");
     if (active) {
       const current = batches.find((b) => b.batchId === active.batchId);
@@ -79,48 +83,95 @@ async function queuedTarget(
     store.close();
   }
 }
-async function work(options: NightOptions, progress: Progress, journal: Journal, deadline: number) {
-  const queue = await Promise.all(
-    options.config.targets.map((target) => queuedTarget(options, target, journal)),
-  );
-  const parts = queue.map(({ part }) => part);
-  progress.tokens = parts.reduce((sum, p) => sum + (p.data?.numbers.tokensUsed ?? 0), 0);
-  queue.sort((a, b) => a.priority - b.priority);
-  let endReason = "complete";
-  async function visit(item: (typeof queue)[number]) {
+type Item = Awaited<ReturnType<typeof queuedTarget>>;
+function visits(
+  options: NightOptions,
+  progress: Progress,
+  journal: Journal,
+  deadline: number,
+  queue: Item[],
+) {
+  return async function visit(item: Item, phase: Phase) {
     const { target, part } = item;
     // startNext adds this target's durable spend. Replace its contribution on a revisit.
     progress.tokens -= part.data?.numbers.tokensUsed ?? 0;
     try {
       if ("error" in target) throw new Misconfiguration(target.error);
-      const data = await library(options, target, progress, journal, deadline);
+      const data = await library(options, target, progress, journal, deadline, phase);
       if (data.blind && !item.revisit) queue.push({ ...item, revisit: true });
       part.data = data;
-      if (data.endReason !== "misconfigured") endReason = data.endReason ?? "complete";
+      if (data.endReason === "misconfigured" || data.endReason === "library_stopped") return null;
+      return data.endReason === "complete" ? null : data.endReason;
     } catch (error) {
-      if (error instanceof ShiftEnded) {
-        endReason = "shift_end";
-        return;
-      }
+      if (error instanceof ShiftEnded) return "shift_end";
       if (!(error instanceof Misconfiguration)) throw error;
       part.error = error.message;
       console.error(`${target.name}: ${error.message}`);
       await journal.append(shiftEvent("misconfigured", error.message, { target: target.name }));
+      return null;
     } finally {
       progress.tokens += part.data?.numbers.tokensUsed ?? 0;
     }
+  };
+}
+
+// A preflight can itself time out. Drain every interrupted library first,
+// without allowing one recovered target to start its next batch.
+async function drain(queue: Item[], visit: ReturnType<typeof visits>, signal: AbortSignal) {
+  const interrupted = queue
+    .filter((item) => item.priority < 2)
+    .sort((a, b) => a.priority - b.priority);
+  let stop: string | null = null;
+  for (const item of interrupted) {
+    if (signal.aborted) return "interrupted";
+    stop = (await visit(item, "recover")) ?? stop;
   }
+  return stop;
+}
+
+async function preflightQueue(
+  options: NightOptions,
+  queue: Item[],
+  journal: Journal,
+  deadline: number,
+) {
+  if (options.local) return;
+  const { config, state, signal } = options;
+  const checked = await preflight(
+    config,
+    state,
+    retryOutages(journal, signal, () => deadline),
+    { signal, deadline, journal, crewRoot: join(state, "../..") },
+  );
+  // Revisit entries point to the original target. Match by its configuration
+  // slot, not its name (a duplicate name is itself a configuration error).
   for (const item of queue) {
-    if (endReason !== "complete") break;
-    if (item.part.data && progress.completed >= options.limit) {
-      endReason = "max_batches";
-      break;
-    }
-    await visit(item);
+    item.target = checked.targets[config.targets.indexOf(item.target)] ?? item.target;
   }
-  if (parts.every((p) => p.error || p.data?.endReason === "misconfigured"))
-    endReason = "misconfigured";
-  return { parts, endReason };
+}
+
+async function work(
+  options: NightOptions,
+  progress: Progress,
+  journal: Journal,
+  deadline: number,
+  queue: Item[],
+) {
+  const visit = visits(options, progress, journal, deadline, queue);
+  const stop = await drain(queue, visit, options.signal);
+  if (stop) return stop;
+  if (Date.now() >= deadline) return "shift_end";
+  await preflightQueue(options, queue, journal, deadline);
+  for (const item of queue) {
+    const resumed = item.priority < 2;
+    if (resumed && !item.revisit && item.part.data?.endReason !== "complete") continue;
+    if (item.part.data && progress.completed >= options.limit) return "max_batches";
+    const reason = await visit(item, resumed ? "continue" : "start");
+    if (reason) return reason;
+  }
+  return queue.every(({ part }) => part.error || part.data?.endReason === "misconfigured")
+    ? "misconfigured"
+    : "complete";
 }
 async function runNight(
   options: NightOptions,
@@ -128,28 +179,21 @@ async function runNight(
   journal: Journal,
   deadline: number,
 ): Promise<Summary> {
-  const { config, local, state, signal } = options;
+  const { config, signal } = options;
+  const queue = await Promise.all(
+    config.targets.map((target) => queuedTarget(options, target, journal)),
+  );
+  const parts = queue.map(({ part }) => part);
+  progress.tokens = parts.reduce((sum, p) => sum + (p.data?.numbers.tokensUsed ?? 0), 0);
   try {
-    const checked = local
-      ? config
-      : await preflight(
-          config,
-          state,
-          retryOutages(journal, signal, () => deadline),
-          { signal, deadline },
-        );
-    return await work({ ...options, config: checked }, progress, journal, deadline);
+    return { parts, endReason: await work(options, progress, journal, deadline, queue) };
   } catch (error) {
-    if (error instanceof Misconfiguration)
-      return {
-        endReason: "misconfigured",
-        parts: config.targets.map((t) => ({ name: t.name, error: error.message })),
-      };
+    if (error instanceof Misconfiguration) {
+      for (const part of parts) part.error = error.message;
+      return { endReason: "misconfigured", parts };
+    }
     if (!(error instanceof ShiftEnded) && !signal.aborted) throw error;
-    return {
-      endReason: signal.aborted ? "interrupted" : "shift_end",
-      parts: config.targets.map((t) => ({ name: t.name })),
-    };
+    return { endReason: signal.aborted ? "interrupted" : "shift_end", parts };
   }
 }
 export async function start(options: NightOptions) {
@@ -167,6 +211,7 @@ export async function start(options: NightOptions) {
     const journal = fileJournal(output);
     const pending = common.get<MorningFacts>("finishing");
     if (pending) return await finishMorning(output, pending, common, journal, local);
+    await sweepTemporary(state, /^\.doctor-[a-zA-Z0-9]{6}$/, journal);
     const starts = (await journal.list()).some((e) => e.step === "start_shift");
     const targets = config.targets.map((t) =>
       "project" in t ? { name: t.name, project: t.project } : { name: t.name },

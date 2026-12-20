@@ -1,9 +1,8 @@
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { git } from "../git-workbench/index.ts";
 import { writeJson } from "../journal/index.ts";
-import { childEnv } from "../process.ts";
+import { childEnv, privateTemp } from "../process.ts";
 import { type PythonOptions, pythonFlags } from "../witness-cli/python.ts";
 
 export const root = resolve(import.meta.dirname, "../../../..");
@@ -18,7 +17,6 @@ function quote(text: string) {
   return `'${escaped}'`;
 }
 export async function room(state: string, path: string, options: RoomOptions) {
-  const home = mkdtempSync(join(state, "home-"));
   const hooks = join(state, "deny-hooks.json");
   const command = `/bin/sh ${quote(join(root, "bin/deny-hook.sh"))}`;
   writeJson(hooks, {
@@ -32,7 +30,9 @@ export async function room(state: string, path: string, options: RoomOptions) {
   if (!readFileSync(exclude, "utf8").split("\n").includes("/.typist/"))
     appendFileSync(exclude, "\n/.typist/\n");
   const dir = join(path, ".typist");
-  mkdirSync(dir);
+  mkdirSync(dir, { mode: 0o700 });
+  // The checker runs in the worktree sandbox, sometimes with a clean environment.
+  const tmp = privateTemp(path, ".typist");
   const bin = resolve(options.witnessProject ?? "witness", ".venv/bin");
   const args = [
     "--min-python",
@@ -43,16 +43,16 @@ export async function room(state: string, path: string, options: RoomOptions) {
       ? []
       : options.pythonPath.flatMap((p) => ["--python-path", p])),
   ];
-  const launcher = `#!/bin/sh\nset -eu\nexec /bin/sh ${quote(join(root, "bin/check-hints.sh"))} ${quote(bin)} "$1" ${args.map(quote).join(" ")}\n`;
+  const launcher = `#!/bin/sh\nset -eu\nexport TMPDIR=${quote(tmp)}\nexec /bin/sh ${quote(join(root, "bin/check-hints.sh"))} ${quote(bin)} "$1" ${args.map(quote).join(" ")}\n`;
   writeFileSync(join(dir, "check"), launcher, { mode: 0o700 });
+  const home = mkdtempSync(join(state, "home-"));
   return {
     hooks,
     home,
     env: {
-      ...childEnv(),
+      ...childEnv(tmp),
       HOME: home,
       TIRION_HOME: home,
-      TMPDIR: tmpdir(),
       TIRION_SETTINGS_PATH: join(root, "config/typist.toml"),
     },
   };

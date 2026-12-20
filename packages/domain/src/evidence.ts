@@ -39,6 +39,7 @@ export type Issue = {
 export type GateResult = {
   readonly status: "passed" | "failed" | "timeout";
   readonly headSha: string;
+  readonly feedback?: readonly string[];
   readonly oldIssues: readonly Issue[];
   readonly newIssues: readonly Issue[];
 };

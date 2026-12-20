@@ -55,6 +55,7 @@ it("distinguishes a retry from a duplicate and checks identities, not just total
   const cut = { ...point("annotate"), interrupted: true };
   expect(audit(plan, repeated, [cut]).ok).toBe(true);
   expect(audit(plan, repeated, [cut]).text).toContain("half-way");
+  expect(audit(plan, repeated, [cut]).text).toMatch(/Typist runs\s+4\s+5\s+0\s+.*half-way/);
   expect(audit(plan, repeated, [point("annotate")]).ok).toBe(false);
   expect(audit(plan, repeated, [{ ...cut, batchId: "other" }]).ok).toBe(false);
 });
@@ -355,10 +356,12 @@ it("keeps completed batches, recognises a cut only after a writer starts, and st
   const dir = join(state, ".."),
     out = join(root, "out");
   mkdirSync(dir, { recursive: true });
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
   const a = await track(dir, out, take, false);
   a.observer.begin("record", "last", 1);
   a.observer.checkpoint();
   a.observer.begin("annotate", id, 1);
+  expect(log.mock.calls.flat().join("\n")).toMatch(/record.*\n\n\d\d:\d\d:\d\d annotate/);
   const logs = join(state, "typist-runs"),
     pids = join(state, "pids");
   mkdirSync(logs, { recursive: true });
@@ -378,7 +381,11 @@ it("keeps completed batches, recognises a cut only after a writer starts, and st
 
 it("pulls the plug in all four windows, then resumes through lost receipts", async () => {
   const { root, state } = fixture();
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
   expect(await judge(["--fresh", "--auto", "4", "--seed", "7"], root)).toBe(0);
+  const lines = log.mock.calls.flat().join("\n");
+  for (const [i, step] of ["annotate", "certify", "publish", "merge"].entries())
+    expect(lines).toContain(`Cut ${i + 1}/4: ${step} (${id}, attempt 1)`);
   const actual = await observe(state, take.target.base);
   const plan = expected(take.batches);
   expect(actual).toEqual({ ...plan, runs: [...plan.runs, ...plan.runs] });
@@ -395,6 +402,7 @@ it("runs the demo, counts Git and forge evidence independently and starts over a
   const text = log.mock.calls.flat().join("\n");
   for (const term of [
     "recorded",
+    Intl.DateTimeFormat().resolvedOptions().timeZone,
     "Ctrl+C",
     "kill -9",
     "annotate",

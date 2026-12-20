@@ -1,6 +1,7 @@
 import { type Certificate, checksPassed, type GateResult, type Issue } from "@night-typist/domain";
 import { hints } from "./hints.ts";
-import type { AttemptRecord, StoredBatch } from "./ports.ts";
+import { unsafeMerge } from "./merge-evidence.ts";
+import type { AttemptRecord, PullRequest, StoredBatch } from "./ports.ts";
 
 export const advice = {
   debt: "SonarQube stopped these changes for issues that were already there. Accept the old issues and merge, or fix them first.",
@@ -47,6 +48,9 @@ export type Row = {
   merged: boolean;
   waiting: boolean;
   crewError?: boolean;
+  crewRetry?: boolean;
+  tree?: PullRequest["tree"];
+  rechecked?: boolean;
   cause: Cause | null;
   reason: string;
   findings: Finding[];
@@ -75,11 +79,12 @@ function cause(batch: StoredBatch, attempt?: AttemptRecord): Cause | null {
   if (attempt?.certificate || batch.note === "witness_error") return "check";
   return "review";
 }
-function outcome(batch: StoredBatch, attempt: AttemptRecord) {
+function outcome(batch: StoredBatch, attempt: AttemptRecord, proven: boolean) {
   if (batch.state === "parked") return "Left for review.";
   if (batch.state !== "merged") return "Not merged yet.";
   const final = batch.attempts.at(-1);
   if (!final || final.number === attempt.number) return "Merged.";
+  if (!proven) return "A later version was merged.";
   if (
     attempt.certificate?.verdict === "rejected" &&
     final.number === 2 &&
@@ -188,6 +193,7 @@ function findings(
   library: string,
   b: StoredBatch,
   signatures: ReadonlyMap<string, string>,
+  proven: boolean,
 ): Finding[] {
   return b.attempts.flatMap((a) => {
     const issue = problem(a);
@@ -198,7 +204,7 @@ function findings(
       ...issue,
       head: a.certificate?.headSha ?? null,
       pick,
-      outcome: outcome(b, a),
+      outcome: outcome(b, a, proven),
     };
     if (signature) {
       if ("detail" in finding) finding.detail = `${signature} — ${finding.detail}`;
@@ -208,6 +214,10 @@ function findings(
   });
 }
 function proof(batch: StoredBatch, a: AttemptRecord | undefined) {
+  const pr = batch.pullRequest;
+  if (pr?.tree === "unverified") return null;
+  if (pr?.tree === "moved")
+    return typeof pr.verification === "object" && !unsafeMerge(batch) ? pr.verification : null;
   const c = a?.certificate;
   if (!c || !a || c.verdict !== "certified" || !checksPassed(c)) return null;
   if (c.file !== batch.file || c.headSha !== a.headSha || c.baseSha !== a.baseSha) return null;
@@ -275,12 +285,14 @@ export function evidenceRow(
     pr: pr ? { number: pr.number, url: pr.url, state: pr.state } : null,
     head,
     certificate: cert?.headSha ?? null,
-    gate: a?.gate?.status ?? null,
+    // SonarQube checked the proposal, not a different or still unreadable merge.
+    gate: pr?.tree && pr.tree !== "certified" ? null : (a?.gate?.status ?? null),
+    ...(pr?.tree ? { tree: pr.tree } : {}),
     merged,
     waiting: !!decision || (pr?.state === "open" && !merged),
     cause: decision,
     reason: b.note ?? "",
-    findings: findings(library, b, signatures),
+    findings: findings(library, b, signatures, !!cert),
     typed: names.length,
     seen: names.length - unseen.length,
     names,

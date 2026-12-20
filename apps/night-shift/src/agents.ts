@@ -117,6 +117,7 @@ export function workflowAgents(c: Crew, a: Active, supplied?: ModelProvider) {
     instructions: `${safety} Select one offered batch and give a short typing brief.`,
     tools: [
       tool({
+        annotations: { idempotent: true },
         name: "pick_batch",
         description: "Pick an offered batch",
         inputSchema: { batchId: "string", brief: "string" },
@@ -131,12 +132,14 @@ export function workflowAgents(c: Crew, a: Active, supplied?: ModelProvider) {
     instructions: `${safety} Explain how to correct the failed hints or ask a human a specific question. You cannot approve.`,
     tools: [
       tool({
+        annotations: { idempotent: true },
         name: "send_back",
         description: "Return feedback",
         inputSchema: { feedback: "string" },
         execute: ({ feedback }) => (valid(feedback) ? review({ feedback }) : { accepted: false }),
       }),
       tool({
+        annotations: { idempotent: true },
         name: "ask_human",
         description: "Request a human decision",
         inputSchema: { question: "string" },

@@ -19,6 +19,9 @@ network = "deny"
 mcp = "deny"
 destructive = "deny"
 
+[permissions.shell_sandbox]
+local_ipc = "closed"
+
 [permissions]
 access = { profile = "typist" }
 allow = ["Bash(./.typist/check *)"]

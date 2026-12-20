@@ -20,7 +20,7 @@ async function server(handle: (url: URL, method: string, body: string) => unknow
     if (typeof result === "number") res.statusCode = result;
     if (result instanceof Response)
       res.writeHead(result.status, Object.fromEntries(result.headers));
-    res.end(JSON.stringify(result));
+    res.end(result instanceof Response ? await result.text() : JSON.stringify(result));
   });
   await new Promise<void>((ok) => http.listen(0, "127.0.0.1", ok));
   onTestFinished(() => {
@@ -116,6 +116,62 @@ it("reports a lost git server as an outage during clone, fetch and push", async 
     await expect(git(repo, ...args)).rejects.toBeInstanceOf(Outage);
   expect(api.requests.length).toBeGreaterThanOrEqual(3);
 });
+function analysis(sha: string, qualityGateStatus = "OK", analysisDate = "today") {
+  return { key: "1", commit: { sha }, status: { qualityGateStatus }, analysisDate };
+}
+it.each(["aba", "old", "flip", "date", "missing status"])(
+  "binds the gate and all issue pages to the same listed analysis: %s",
+  async (scenario) => {
+    let lists = 0;
+    let pages = 0;
+    const api = await server((url) => {
+      if (url.pathname.endsWith("list")) {
+        lists++;
+        let row: unknown = analysis(head, "ERROR");
+        if ((scenario === "old" && lists === 1) || (scenario === "flip" && lists === 2))
+          row = analysis(base);
+        if (scenario === "date" && lists === 1) row = analysis(head, "ERROR", "yesterday");
+        if (scenario === "missing status" && lists === 1) row = { key: "1", commit: { sha: head } };
+        return { pullRequests: [row] };
+      }
+      if (url.pathname.endsWith("project_status"))
+        return {
+          projectStatus: { status: "OK", conditions: [{ metricKey: "stale", status: "ERROR" }] },
+        };
+      return {
+        paging: { total: 1 },
+        issues: [{ component: "mod", rule: "s", message: `page ${++pages}` }],
+      };
+    });
+    const gate = await sonarGate("fork", "main", api.url, async () => {}).gate(pr, head, 1000);
+    expect(gate.status).toBe("failed");
+    expect(JSON.stringify(gate)).not.toContain("stale");
+    const restart = ["date", "flip"].includes(scenario);
+    expect(gate.issues[0]?.message).toBe(restart ? "page 2" : "page 1");
+    const initial = scenario === "aba" ? 2 : 3;
+    expect(lists).toBe(restart ? 4 : initial);
+  },
+);
+it("uses agreeing conditions only for feedback", async () => {
+  const api = await server((url) => {
+    if (url.pathname.endsWith("list")) return { pullRequests: [analysis(head, "ERROR")] };
+    if (url.pathname.endsWith("project_status"))
+      return {
+        projectStatus: {
+          status: "ERROR",
+          conditions: [
+            { metricKey: "new_coverage", status: "ERROR", actualValue: "50", errorThreshold: "80" },
+          ],
+        },
+      };
+    return { paging: { total: 0 }, issues: [] };
+  });
+  expect(await sonarGate("fork", "main", api.url).gate(pr, head, 1000)).toMatchObject({
+    status: "failed",
+    issues: [],
+    feedback: [expect.stringContaining("new_coverage")],
+  });
+});
 it("retries a temporary gateway failure at every gate endpoint", async () => {
   const seen = new Set<string>();
   const api = await server((url) => {
@@ -123,8 +179,7 @@ it("retries a temporary gateway failure at every gate endpoint", async () => {
       seen.add(url.pathname);
       return 503;
     }
-    if (url.pathname.endsWith("list"))
-      return { pullRequests: [{ key: "1", commit: { sha: head } }] };
+    if (url.pathname.endsWith("list")) return { pullRequests: [analysis(head)] };
     if (url.pathname.endsWith("project_status")) return { projectStatus: { status: "OK" } };
     return { paging: { total: 0 }, issues: [] };
   });
@@ -146,7 +201,7 @@ it("backs off, pins analysis to a commit and reads every issue page for that PR 
   const api = await server((url) => {
     if (url.pathname.endsWith("list")) {
       const failures = ["disconnect", 429, { pullRequests: [{ key: "1", commit: { sha: base } }] }];
-      return failures[polls++] ?? { pullRequests: [{ key: "1", commit: { sha: head } }] };
+      return failures[polls++] ?? { pullRequests: [analysis(head)] };
     }
     if (url.pathname.endsWith("project_status")) return { projectStatus: { status: "OK" } };
     return {
@@ -174,6 +229,7 @@ it.each([
   { pulls: [{ key: "2", commit: { sha: head } }], status: "blind" },
   { pulls: [{ key: "1", commit: { sha: base } }], status: "timeout" },
   { pulls: [{ key: "1", commit: null }], status: "timeout" },
+  { pulls: [{ key: "1", commit: { sha: head } }], status: "timeout" },
 ])("distinguishes a $status gate for $pulls from an HTTP error", async ({ pulls, status }) => {
   const api = await server((url) =>
     url.pathname.endsWith("list") ? { pullRequests: pulls } : 403,
@@ -181,6 +237,149 @@ it.each([
   const gate = sonarGate("fork", "main", api.url);
   expect(await gate.gate(pr, head, 150)).toEqual({ status, issues: [] });
   await expect(gate.baselineIssues("mod.py")).rejects.toThrow("403");
+});
+const row = {
+  number: 1,
+  html_url: pr.url,
+  head: { sha: head },
+  base: { sha: base },
+  state: "open",
+};
+const description = { title: "Hints", body: "Checks" };
+function remote(api: string, pauses: number[]) {
+  return githubForge({
+    repo: ".",
+    fork: "user/fork",
+    base: "main",
+    token: "",
+    api,
+    sleep: async (ms: number) => {
+      pauses.push(ms);
+    },
+  });
+}
+it.each(["delayedPR", "replyPR", "422", "disconnect", "invalid shape"])(
+  "reconciles an open before another POST: %s",
+  async (scenario) => {
+    let created = false,
+      reads = 0;
+    const api = await server((_, method) => {
+      if (method === "POST") {
+        created = true;
+        if (scenario === "disconnect") return scenario;
+        if (scenario === "invalid shape") return {};
+        if (scenario === "422") return 422;
+        return scenario === "replyPR" ? new Response('{"number":') : 502;
+      }
+      reads++;
+      return created && (scenario !== "delayedPR" || reads >= 3) ? [row] : [];
+    });
+    const pauses: number[] = [];
+    expect(await remote(api.url, pauses).openPullRequest("nt/a", base, head, description)).toEqual(
+      pr,
+    );
+    expect(api.requests.filter((url) => !url.search)).toHaveLength(1);
+    if (scenario === "delayedPR") expect(pauses).toEqual([5000, 15000]);
+  },
+);
+it("a stable negative takes at least three reads over twenty seconds, even after restart", async () => {
+  const pauses: number[] = [];
+  const api = await server((_, method) => (method === "POST" ? 502 : []));
+  const forge = remote(api.url, pauses);
+  await expect(forge.openPullRequest("nt/a", base, head, description)).rejects.toMatchObject({
+    name: "Ambiguous",
+  });
+  expect(api.requests).toHaveLength(4);
+  expect(pauses).toEqual([5000, 15000]);
+  expect(await forge.findPullRequest("nt/a", "open")).toBeNull();
+  expect(pauses).toEqual([5000, 15000, 5000, 15000]);
+});
+it.each(["late502", "badreply", "disconnect", "invalid shape"])(
+  "reads the merged PR with our head after a lost PUT: %s",
+  async (scenario) => {
+    let reads = 0,
+      puts = 0;
+    const api = await server((url, method) => {
+      if (method === "PUT") {
+        puts++;
+        if (scenario === "disconnect") return scenario;
+        if (scenario === "invalid shape") return { merged: true };
+        return scenario === "late502" ? 502 : new Response('{"merged":true,');
+      }
+      if (url.pathname.endsWith("/pulls/1"))
+        return ++reads < 3
+          ? row
+          : { ...row, state: "closed", merged: true, merge_commit_sha: "receipt" };
+      if (url.pathname.endsWith("/commits/receipt"))
+        return { commit: { message: `Certificate: ${head}` } };
+      return { object: { sha: base } };
+    });
+    const pauses: number[] = [];
+    expect(await remote(api.url, pauses).merge(pr, head, base)).toBe("receipt");
+    expect(puts).toBe(1);
+    expect(pauses).toEqual([5000, 15000]);
+  },
+);
+it("does not accept a lost PUT for another head, or reuse a nonexistent PR on 422", async () => {
+  const api = await server((url, method) => {
+    if (method === "PUT") return 502;
+    if (method === "POST") return 422;
+    if (url.pathname.endsWith("/pulls/1"))
+      return {
+        ...row,
+        head: { sha: base },
+        state: "closed",
+        merged: true,
+        merge_commit_sha: "receipt",
+      };
+    if (url.pathname.endsWith("/pulls")) return [];
+    return { object: { sha: base } };
+  });
+  const forge = remote(api.url, []);
+  await expect(forge.merge(pr, head, base)).rejects.toThrow("head changed");
+  await expect(forge.openPullRequest("nt/a", base, head, description)).rejects.toThrow("422");
+});
+it("a changing negative is not a stable answer to a pending merge", async () => {
+  let calls = 0;
+  const api = await server(() => ({ ...row, state: ++calls === 2 ? "closed" : "open" }));
+  await expect(remote(api.url, []).findPullRequest("nt/a", pr)).rejects.toMatchObject({
+    name: "Ambiguous",
+  });
+});
+it("uses the matching merged detail even if the attribution endpoint is down", async () => {
+  const api = await server((url, method) => {
+    if (method === "PUT") return 502;
+    if (url.pathname.endsWith("/pulls/1"))
+      return { ...row, state: "closed", merged: true, merge_commit_sha: "receipt" };
+    if (url.pathname.endsWith("/commits/receipt")) return 503;
+    return { object: { sha: base } };
+  });
+  expect(await remote(api.url, []).merge(pr, head, base)).toBe("receipt");
+});
+it("unavailable condition text does not replace a listed verdict", async () => {
+  const api = await server((url) => {
+    if (url.pathname.endsWith("list")) return { pullRequests: [analysis(head, "ERROR")] };
+    if (url.pathname.endsWith("project_status")) return 404;
+    return { paging: { total: 0 }, issues: [] };
+  });
+  expect(await sonarGate("fork", "main", api.url).gate(pr, head, 1000)).toEqual({
+    status: "failed",
+    issues: [],
+  });
+});
+it.each([405, 409])("interprets branch protection HTTP %i as a raced base", async (status) => {
+  let moved = false;
+  const api = await server((_, method) => {
+    if (method === "PUT") {
+      moved = true;
+      return status;
+    }
+    return { object: { sha: moved ? head : base } };
+  });
+  expect(await remote(api.url, []).merge(pr, head, base)).toEqual({
+    state: "base_moved",
+    baseSha: head,
+  });
 });
 it("requests redelivery by changing only the state of the same GitHub pull request", async () => {
   const calls: unknown[] = [];
@@ -293,7 +492,7 @@ it("rejects incomplete pages and stale results if analysis changes while reading
     broken = false;
   const api = await server((url) => {
     if (url.pathname.endsWith("list"))
-      return { pullRequests: [{ key: "1", commit: { sha: ++polls === 2 ? base : head } }] };
+      return { pullRequests: [analysis(++polls === 2 ? base : head, "ERROR")] };
     if (url.pathname.endsWith("project_status")) return { projectStatus: { status: "ERROR" } };
     return {
       paging: { total: 1 },

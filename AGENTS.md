@@ -57,7 +57,6 @@ the Witness environment.
 - Never weaken a check to make it pass. No skipped tests, no lowered thresholds, no
   `--no-verify`, no blanket exclusions in Biome, SonarQube or coverage.
 - Do not commit generated files: `coverage/`, `witness/coverage.xml`, `.local/`.
-
 - Before you hand in code, run `analyze_code_snippet` of the `sonarqube` MCP server on every file you
   changed, if that server is configured, and fix what it finds at the cause. The gate on the pull
   request uses the same rules.

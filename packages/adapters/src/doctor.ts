@@ -1,10 +1,12 @@
-import { mkdtempSync, rmSync, statfsSync } from "node:fs";
+import { mkdtempSync, statfsSync } from "node:fs";
 import { join } from "node:path";
+import type { Journal } from "@night-typist/application";
 import { z } from "zod";
 import type { Target } from "./config.ts";
 import { Misconfiguration, requestJson } from "./failures.ts";
 import { remoteGit } from "./git-workbench/index.ts";
 import { githubForge } from "./github-forge/index.ts";
+import { removeTemporary } from "./housekeeping.ts";
 import { command } from "./process.ts";
 import { witnessCli } from "./witness-cli/index.ts";
 import { type Interpreters, missingPython, surveyedPython } from "./witness-cli/python.ts";
@@ -60,7 +62,7 @@ function checkInterpreters(
 export function prerequisites(
   root: string,
   model: string,
-  system: { platform?: string; freeBytes?: number },
+  system: { platform?: string; freeBytes?: number; journal?: Journal },
 ) {
   const token = process.env.GITHUB_TOKEN ?? "";
   const github = (path: string) =>
@@ -91,6 +93,32 @@ export function prerequisites(
       return fork;
     },
     sonarApp: (t: Target) => sonarApp(github, t),
+    async protection({ fork, base }: Target) {
+      const path = `repos/${fork}/branches/${encodeURIComponent(base)}/protection`;
+      const warning = "Require branches to be up to date and the SonarQube check before merging.";
+      try {
+        const { required_status_checks: required } = z
+          .object({
+            required_status_checks: z
+              .object({
+                strict: z.boolean(),
+                contexts: z.array(z.string()).optional(),
+                checks: z.array(z.object({ context: z.string() })).optional(),
+              })
+              .nullish(),
+          })
+          .parse(await github(path));
+        const contexts = [
+          ...(required?.contexts ?? []),
+          ...(required?.checks ?? []).map((c) => c.context),
+        ];
+        if (required?.strict && contexts.some((name) => /^Sonar(Qube|Cloud)\b/i.test(name)))
+          return "up to date and SonarQube required";
+        return { warning };
+      } catch {
+        return { warning: `Could not verify branch protection. ${warning}` };
+      }
+    },
     base(t: Target) {
       return githubForge({ ...t, repo: root, token }).headOfBaseBranch();
     },
@@ -138,7 +166,7 @@ export function prerequisites(
       return "AC Power";
     },
     async witness(target: Target, sha: string) {
-      const temp = mkdtempSync(join(root, "doctor-"));
+      const temp = mkdtempSync(join(root, ".doctor-"));
       const repo = join(temp, "repo");
       try {
         await remoteGit(
@@ -161,7 +189,7 @@ export function prerequisites(
         checkInterpreters(target, survey);
         return `${survey.files.length} files at ${sha}`;
       } finally {
-        rmSync(temp, { recursive: true, force: true });
+        await removeTemporary(temp, system.journal);
       }
     },
   };

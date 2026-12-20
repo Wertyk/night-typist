@@ -5,8 +5,19 @@ export class Outage extends Error {
     this.retryAfterMs = retryAfterMs;
   }
 }
+/** A write may have succeeded. Confirm it before doing anything else. */
+export class Ambiguous extends Outage {
+  override readonly name = "Ambiguous";
+}
 export class Misconfiguration extends Error {}
 export class Unexpected extends Error {}
+export class HttpFailure extends Unexpected {
+  readonly status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
 
 export function outagePause(run: number, error: Outage) {
   return Math.min(300000, Math.max(5000 * 2 ** run, error.retryAfterMs));
@@ -22,32 +33,43 @@ function limited(headers: Headers) {
   if (left === "0" || (!left && reset)) return Math.max(0, Number(reset) * 1000 - Date.now()) || 0;
   return null;
 }
+function responseFailure(
+  service: string,
+  { status, headers }: Response,
+  ConnectionError: typeof Outage,
+) {
+  const message = `${service}: HTTP ${status}`;
+  const retry = limited(headers);
+  if (status >= 500 || status === 408) return new ConnectionError(message, retry ?? 0);
+  if (status === 429 || (status === 403 && retry !== null)) return new Outage(message, retry ?? 0);
+  if ([401, 403, 404].includes(status))
+    return new Misconfiguration(`${message}. Check the project, credentials and permissions.`);
+  return new HttpFailure(message, status);
+}
 export async function requestJson(
   service: string,
   url: string,
   init: RequestInit = {},
   allowMissing = false,
 ): Promise<unknown> {
+  const write = init.method === "POST" || init.method === "PUT";
+  const ConnectionError = write ? Ambiguous : Outage;
   try {
     const response = await fetch(url, { signal: AbortSignal.timeout(30000), ...init });
     if (response.ok) return await response.json();
-    const { status, headers } = response;
     await response.body?.cancel();
-    if (status === 404 && allowMissing) return null;
-    const message = `${service}: HTTP ${status}`;
-    const retry = limited(headers);
-    if (status >= 500 || status === 429 || status === 408 || (status === 403 && retry !== null))
-      throw new Outage(message, retry ?? 0);
-    if ([401, 403, 404].includes(status))
-      throw new Misconfiguration(`${message}. Check the project, credentials and permissions.`);
-    throw new Unexpected(message);
+    if (response.status === 404 && allowMissing) return null;
+    throw responseFailure(service, response, ConnectionError);
   } catch (error) {
     if (
       error instanceof TypeError ||
       (error instanceof Error && ["TimeoutError", "AbortError"].includes(error.name))
     )
-      throw new Outage(`${service}: connection failed or timed out`);
-    if (error instanceof SyntaxError) throw new Unexpected(`${service}: invalid JSON`);
+      throw new ConnectionError(`${service}: connection failed or timed out`);
+    if (error instanceof SyntaxError) {
+      const Invalid = write ? Ambiguous : Unexpected;
+      throw new Invalid(`${service}: invalid JSON`);
+    }
     throw error;
   }
 }

@@ -1,12 +1,48 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { execFile } from "node:child_process";
-import { accessSync, constants, lstatSync, realpathSync, type Stats, statSync } from "node:fs";
-import { delimiter, dirname, isAbsolute, join } from "node:path";
+import {
+  accessSync,
+  constants,
+  lstatSync,
+  mkdirSync,
+  realpathSync,
+  type Stats,
+  statSync,
+} from "node:fs";
+import { basename, delimiter, dirname, isAbsolute, join, resolve } from "node:path";
 import { promisify } from "node:util";
 
-export function childEnv() {
+export const scratch = ".tmp";
+// Check each component before descending: never follow a link or let another
+// user replace the private leaf through a writable parent.
+export function privateTemp(root: string, ...parents: string[]) {
+  let dir = resolve(root);
+  for (const name of [...parents, scratch]) {
+    if (!name || name === "." || name === ".." || basename(name) !== name)
+      throw new Error("Invalid temporary directory name");
+    dir = join(dir, name);
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const info = lstatSync(dir);
+    const unsafe = name === scratch ? (info.mode & 0o777) !== 0o700 : info.mode & 0o022;
+    if (!info.isDirectory() || info.uid !== process.getuid?.() || unsafe)
+      throw new Error("Expected a private temporary directory");
+  }
+  return dir;
+}
+
+// Keep concurrent shifts separate without changing the parent process environment.
+const shiftTemp = new AsyncLocalStorage<string>();
+export function withShiftTemp<T>(root: string, id: string, run: () => T) {
+  return shiftTemp.run(privateTemp(root, ".local", id), run);
+}
+function searchPath() {
+  return process.env.PATH ?? "/usr/bin:/bin";
+}
+export function childEnv(tmp = shiftTemp.getStore() ?? privateTemp(process.cwd(), ".local")) {
   return {
-    PATH: process.env.PATH ?? "/usr/bin:/bin",
+    PATH: searchPath(),
     HOME: process.env.HOME ?? "",
+    TMPDIR: tmp,
     LANG: "en_US.UTF-8",
   };
 }
@@ -56,7 +92,7 @@ function refusal(entry: string, error: NodeJS.ErrnoException) {
   if (error.syscall === "access") return `${error.path} is not executable`;
   return error.message;
 }
-export function executable(tool: Tool, search = childEnv().PATH) {
+export function executable(tool: Tool, search = searchPath()) {
   const cached = tools.get(tool);
   if (cached?.search === search) return cached.file;
   let reason: string | undefined;

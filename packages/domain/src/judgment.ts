@@ -59,13 +59,14 @@ export function judge(
   if (gate.status === "timeout") return { kind: "human", reason: "Quality gate timed out" };
   if (gate.newIssues.length)
     return retryOrHuman(
-      gate.newIssues.map((issue) => `${issue.rule} in ${issue.file}: ${issue.message}`),
+      [
+        ...gate.newIssues.map((issue) => `${issue.rule} in ${issue.file}: ${issue.message}`),
+        ...(gate.feedback ?? []),
+      ],
       attempt,
     );
-  if (gate.status === "failed") {
-    return gate.oldIssues.length
-      ? { kind: "human", reason: "Quality gate failed on old debt only" }
-      : retryOrHuman(["Quality gate failed"], attempt);
-  }
-  return { kind: "merge" };
+  if (gate.status !== "failed") return { kind: "merge" };
+  if (gate.oldIssues.length)
+    return { kind: "human", reason: "Quality gate failed on old debt only" };
+  return retryOrHuman(gate.feedback?.length ? gate.feedback : ["Quality gate failed"], attempt);
 }

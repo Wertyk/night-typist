@@ -4,6 +4,7 @@ import { certificate, clip, count, format, type Ink, sonarRemark } from "./morni
 import { hardest } from "./morning-highlights.ts";
 import { renderLedger } from "./morning-ledger.ts";
 import { omissions } from "./morning-omissions.ts";
+import { recoveryLines } from "./morning-recovery.ts";
 import { nightStrip } from "./morning-strip.ts";
 import { pageStyles } from "./morning-style.ts";
 import { duration, localTime } from "./morning-time.ts";
@@ -11,6 +12,8 @@ import { duration, localTime } from "./morning-time.ts";
 type Section = { heading: string; lines: string[]; table?: string };
 function headline({ totals: t }: MorningFacts) {
   const action = t.decisions === 1 ? "1 thing needs you." : `${t.decisions} things need you.`;
+  if (t.merged && !t.proven && !t.typed)
+    return `${count(t.merged, "pull request")} merged. We could not verify the new hints. ${t.decisions ? action : "No decisions waiting."}`;
   const result = t.merged
     ? `${count(t.typed, "function")} got type hints in ${count(t.merged, "merged pull request")}.`
     : "No pull requests merged.";
@@ -24,6 +27,7 @@ const endings: Record<string, string> = {
   interrupted: "Shift interrupted",
   misconfigured: "Setup failed",
   unexpected_errors: "Stopped after repeated errors",
+  library_stopped: "Stopped work on this library",
 };
 function hours({ time: t }: MorningFacts, ink: Ink) {
   const state = t.end ? (endings[t.end] ?? "Ended") : "still running";
@@ -179,10 +183,13 @@ function explainError(error: MorningFacts["errors"][number], ink: Ink) {
 }
 function wentWrong(f: MorningFacts, ink: Ink, selected: Catch | undefined, unexplained: number) {
   const { time } = f;
-  const lines = [worst(f, ink, selected)].filter(Boolean);
-  const errors = f.errors.slice(0, 2).map((error) => explainError(error, ink));
-  if (f.errors.length > 2)
-    errors.push(ink.link(`${f.errors.length - 2} more errors`, "ledger.md#shift-record"));
+  const lines = recoveryLines(f, ink, true);
+  const problem = worst(f, ink, selected);
+  if (problem) lines.push(problem);
+  const visible = f.errors.filter((error) => typeof error === "string" || !error.ledgerOnly);
+  const errors = visible.slice(0, 2).map((error) => explainError(error, ink));
+  if (visible.length > 2)
+    errors.push(ink.link(`${visible.length - 2} more errors`, "ledger.md#shift-record"));
   if (errors.length) lines.push(`${errors.join(" · ")} · ${ink.link("Log", "events.jsonl")}`);
   const counts = failureCounts(f, ink, unexplained);
   if (counts) lines.push(`${counts} ${ink.link("Details", "ledger.md")}`);
@@ -230,7 +237,8 @@ function trust(f: MorningFacts, ink: Ink) {
   return lines;
 }
 function progress(l: LibraryFacts, ink: Ink) {
-  const status = l.error ? " · setup failed" : "";
+  const setup = l.error ? " · setup failed" : "";
+  const status = l.stopped ? " · work stopped" : setup;
   const name = ink.link(l.name, "ledger.md");
   const unknown = l.started ? "Unknown" : "Not started";
   return [

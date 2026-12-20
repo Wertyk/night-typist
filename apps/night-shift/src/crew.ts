@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  Ambiguous,
   checkWitness,
   fileJournal,
   githubForge,
@@ -9,6 +10,7 @@ import {
   sonarGate,
   type sqliteState,
   stopTypist,
+  sweepTemporary,
   type Target,
   tirionTypist,
   witnessCli,
@@ -56,7 +58,7 @@ function services(config: Config, repo: string, token: string) {
   return {
     witness,
     surveyor: witness,
-    qualityGate: sonarGate(config.project, config.base, undefined, undefined, true),
+    qualityGate: sonarGate(config.project, config.base),
     forge: githubForge({ ...config, repo, token }),
   };
 }
@@ -92,27 +94,41 @@ export async function createCrew(options: ShiftOptions, store: Store) {
   if (saved && saved !== identity)
     throw new Error("Shift configuration changed; choose another shift id");
   store.put("target", identity);
-  const { remote, recording } = local
-    ? await prepareLocal(state, config.base, config.recordings)
-    : { remote: `https://github.com/${config.fork}.git`, recording: null };
   const journal: Journal = options.journal ?? fileJournal(output);
+  const { remote, recording } = local
+    ? await prepareLocal(state, config.base, config.recordings, journal)
+    : { remote: `https://github.com/${config.fork}.git`, recording: null };
   const end =
     options.deadline ??
     Date.parse((await store.loadPlan(options.id))?.startedAt ?? new Date().toISOString()) +
       options.hours * 3600000;
-  const retry = retryOutages(
+  // Allow a bounded outage recovery window for work already under way.
+  // A retry must reach the ledger lookup even when the reply was lost at cutoff.
+  const recoveryEnd = Math.max(end, Date.now()) + config.gateTimeoutMs;
+  const retryStep = retryOutages(
     journal,
     options.signal,
-    () => end,
+    (step) =>
+      step === "verify_merge" || store.get("active") || store.pending().length ? recoveryEnd : end,
     local ? async () => {} : undefined,
   );
+  const retry: typeof retryStep = (step, action) =>
+    retryStep(step, async () => {
+      try {
+        return await action();
+      } catch (error) {
+        if (error instanceof Ambiguous) inject("ambiguous:during");
+        throw error;
+      }
+    });
   const workbench = await retry("clone", () =>
-    gitWorkbench(state, remote, config.base, config.email, token),
+    gitWorkbench(state, remote, config.base, config.email, token, journal),
   );
   for (const { worktree } of workbench.entries()) {
     if (recording) await stopRecorded(state, worktree.path, options.observer?.stopped);
-    else await stopTypist(state, worktree);
+    else await stopTypist(state, worktree, undefined, journal);
   }
+  await sweepTemporary(state, /^home-[a-zA-Z0-9]{6}$/, journal);
   await workbench.restore();
   const external = local
     ? localServices(
@@ -130,7 +146,7 @@ export async function createCrew(options: ShiftOptions, store: Store) {
           workbench.repo,
           token ?? "",
         ),
-        typist: tirionTypist(state, config),
+        typist: tirionTypist(state, config, journal),
       };
   mkdirSync(join(output, "certificates"), { recursive: true });
   return {
@@ -144,6 +160,7 @@ export async function createCrew(options: ShiftOptions, store: Store) {
     journal,
     retry,
     end,
+    recoveryEnd,
     inject,
     failAgent: (step: string) =>
       ["before", "during", "after"].some((p) => armed(`${step}_fallback:${p}`)),

@@ -51,10 +51,11 @@ function stores(state: string) {
 function archive(output: string, events: JournalEvent[]) {
   const certificates = new Map<string, Certificate>();
   for (const event of events) {
-    const head = event.evidence.headSha;
-    if (!head || !/^[a-f0-9]{40,64}$/i.test(head) || certificates.has(head)) continue;
-    const file = join(output, "certificates", `${head}.json`);
-    if (existsSync(file)) certificates.set(head, readJson(file));
+    for (const head of [event.evidence.headSha, event.evidence.merge]) {
+      if (!head || !/^[a-f0-9]{40,64}$/i.test(head) || certificates.has(head)) continue;
+      const file = join(output, "certificates", `${head}.json`);
+      if (existsSync(file)) certificates.set(head, readJson(file));
+    }
   }
   return certificates;
 }

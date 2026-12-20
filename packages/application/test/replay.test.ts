@@ -8,6 +8,7 @@ import {
   FakeLedger,
   FakeSurveyor,
   FixedClock,
+  fakeCrew,
   makeCertificate,
   plannedBatch,
   SHA,
@@ -65,7 +66,7 @@ describe("mergeBatch replay", () => {
 
     forge.baseHead = SHA(99);
     const result = await mergeBatch(
-      { store, forge, ledger, journal },
+      { ...fakeCrew(), store, forge, ledger, journal },
       { batchId: BATCH, attempt: 1 },
     );
     expect(result.ok).toBe(true);

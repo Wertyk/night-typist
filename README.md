@@ -62,7 +62,10 @@ A shift id defaults to the UTC start date. Reuse it with the same configuration 
 use a new id for a fresh plan. `--hours` is measured from the first start, `--max-batches` caps
 one invocation, and `tokenBudget` is optional in the config. SIGINT and SIGTERM drain the
 current step. On macOS `bin/shift.sh shifts/boltons.json [shift-id]` keeps the machine awake and
-restarts only crashes, with the original id. It reads `GITHUB_TOKEN` from `.env` if not set. Do not remove private state while a shift is active.
+restarts only crashes, with the original id. Do not remove private state while a shift is active.
+
+Run `bin/shift.sh --detach shifts/boltons.json [shift-id]` and paste `GITHUB_TOKEN` at the hidden prompt. An environment token takes precedence; only without a terminal does the script fall back to `.env` with a warning.
+Delete `.env` after migrating: in our tests the sandboxed Typist could read the file and retrieve the token from the macOS login keychain, but could not read the shift process’s environment.
 
 ## What the certificate proves, and what it does not
 

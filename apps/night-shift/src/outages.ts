@@ -6,7 +6,7 @@ export class ShiftEnded extends Error {}
 export function retryOutages(
   journal: Journal,
   signal: AbortSignal,
-  deadline: () => number,
+  deadline: (step: string) => number,
   sleep = (ms: number) => wait(ms, undefined, { signal }),
   now = Date.now,
 ) {
@@ -43,9 +43,9 @@ export function retryOutages(
       pending.set(step, since);
       await notify(step, "started", { detail: error.message, since: String(since) });
     }
-    const remaining = deadline() - now();
+    const remaining = deadline(step) - now();
     if (remaining > 0) await sleep(Math.min(remaining, outagePause(run, error)));
-    if (now() >= deadline()) throw new ShiftEnded("shift_end");
+    if (now() >= deadline(step)) throw new ShiftEnded("shift_end");
   }
   return async function retry<T>(step: string, action: () => Promise<T>): Promise<T> {
     await ready;

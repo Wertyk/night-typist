@@ -97,15 +97,15 @@ async function publish(
         ? { kind: "happened", receipt: found }
         : { kind: "not_happened" };
     },
-    act: async () => deps.forge.push(name, headSha),
+    act: () => deps.forge.push(name, headSha),
   });
   if (!pushed.ok) return pushed;
   const opened = await run(openKey.value, {
-    lookup: async () => {
-      const found = await deps.forge.findPullRequest(name);
+    lookup: async (pending) => {
+      const found = await deps.forge.findPullRequest(name, pending ? "open" : undefined);
       return found ? { kind: "happened", receipt: found } : { kind: "not_happened" };
     },
-    act: async () => deps.forge.openPullRequest(name, baseSha, headSha, description),
+    act: () => deps.forge.openPullRequest(name, baseSha, headSha, description),
   });
   if (!opened.ok) return opened;
   // The open receipt identifies the PR, but it may describe an earlier push.
