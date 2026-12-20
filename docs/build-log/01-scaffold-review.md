@@ -40,3 +40,16 @@ All checks passed, but probing the boundaries by hand found ways around them. Ea
 The scan would have failed on `packages/*/src`. Use `packages,apps,witness/src` for sources with
 `sonar.exclusions=**/test/**,**/tests/**`, and `packages,apps,witness/tests` for tests with
 `sonar.test.inclusions=**/test/**,**/tests/**`. Every listed path must exist.
+
+## Third look: CI
+
+The first CI run failed before any check: the brief asked for `astral-sh/setup-uv@v10`, and that tag does not exist. The
+brief was wrong. Pin every action to a full commit SHA, with the version in a trailing comment:
+
+```
+actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
+```
