@@ -4,7 +4,6 @@ import {
   mkdirSync,
   mkdtempSync,
   renameSync,
-  rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
@@ -15,6 +14,7 @@ import type { StoredBatch } from "@night-typist/application";
 import { z } from "zod";
 import { readShift, recordedTarget } from "./config.ts";
 import { git, gitOutput } from "./git-workbench/index.ts";
+import { removeTemporary } from "./housekeeping.ts";
 import { readJournal, readJson } from "./journal/index.ts";
 
 const sha = z.string().regex(/^[a-f0-9]{40}$/);
@@ -266,6 +266,6 @@ export async function recordShift(options: Options) {
     for (const file of ["base.bundle", "recording.json"])
       renameSync(join(tmp, file), join(out, file));
   } finally {
-    rmSync(tmp, { recursive: true, force: true });
+    await removeTemporary(tmp);
   }
 }

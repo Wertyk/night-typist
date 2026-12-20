@@ -28,6 +28,7 @@ export type Active = {
   id: string;
   batchId: string;
   attempt: number;
+  lastTurn?: boolean;
   brief?: string;
   offers?: Offer[];
   review?: {
@@ -125,12 +126,15 @@ async function annotate(c: Crew, a: Active) {
       );
       return value.changed ? "certify" : "judge";
     }
-    const ms = Math.max(0, Math.min(c.end - Date.now(), pauseMs(run, value.retryAfterMs)));
+    // A stored pause belongs to this attempt. On a cold start after cutoff
+    // it must be able to advance to the next run rather than replay forever.
+    const until = c.store.get<Active>("active")?.id === a.id ? c.recoveryEnd : c.end;
+    const ms = Math.max(0, Math.min(until - Date.now(), pauseMs(run, value.retryAfterMs)));
     await c.journal.append(
       event(value.batch, "pause", "unavailable", { detail: `waiting ${ms} ms` }),
     );
     await wait(c.local ? 1 : ms, undefined, { signal: c.signal });
-    if (Date.now() >= c.end) throw new ShiftEnded("shift_end");
+    if (Date.now() >= until) throw new ShiftEnded("shift_end");
     run = value.nextRun;
   }
 }
@@ -186,7 +190,17 @@ function feedback(c: Crew, a: Active) {
   return a.reason ? "park" : "claim";
 }
 export async function record(c: Crew, batch: StoredBatch) {
-  if ((await c.journal.list()).some((e) => e.batch === batch.batchId && e.step === "record"))
+  const verification = batch.pullRequest?.verification;
+  if (typeof verification === "object")
+    atomicWrite(
+      join(c.output, "certificates", `${verification.headSha}.json`),
+      publicJson(c.output, verification),
+    );
+  if (
+    (await c.journal.list()).some(
+      (e) => e.batch === batch.batchId && e.step === "record" && e.outcome === batch.state,
+    )
+  )
     return;
   const head = batch.attempts.at(-1)?.headSha ?? "";
   await c.journal.append(
@@ -222,7 +236,9 @@ export function actions(c: Crew, a: Active) {
     publish: async () =>
       unwrap(await publishBatch(c, a)).batch.state === "published" ? "await_gate" : "record",
     await_gate: async () => {
-      const { batch, gate } = unwrap(await awaitGate(c, a, c.config.gateTimeoutMs));
+      const { batch, gate } = unwrap(
+        await awaitGate({ ...c, expired: () => Date.now() >= c.end }, a, c.config.gateTimeoutMs),
+      );
       if (batch.pendingGate)
         throw new BlindGate(
           `SonarQube does not see pull requests of ${c.config.fork}. Give its GitHub App access to the repository.`,

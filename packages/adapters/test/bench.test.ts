@@ -1,8 +1,10 @@
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import fs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { setTimeout as wait } from "node:timers/promises";
 import { expect, it, onTestFinished, vi } from "vitest";
 import {
   checkWitness,
@@ -142,6 +144,89 @@ it("never kills an unrelated PID and escalates for a matching process ignoring T
   await stopTypist(dir, tree);
   expect(await exited).toEqual([null, "SIGKILL"]);
 }, 15000);
+it("stops the writer in the Typist's group even when the leader exits on TERM", async () => {
+  const state = temp();
+  const tree = { path: join(state, "owned-tree") };
+  mkdirSync(tree.path);
+  const file = join(tree.path, "writing");
+  const child = spawn(
+    process.execPath,
+    [
+      "-e",
+      `
+    const writer=require('node:child_process').spawn(process.execPath,['-e',
+      "process.on('SIGTERM',()=>{});setInterval(()=>require('node:fs').appendFileSync(process.argv[1],'.'),15);setTimeout(()=>process.exit(),6000);console.log('ready')", process.argv[1]+'/writing'], {stdio:'inherit'});
+    `,
+      tree.path,
+    ],
+    { detached: true, env: { PATH: process.env.PATH } },
+  );
+  await once(child.stdout, "data");
+  await vi.waitFor(() => expect(existsSync(file)).toBe(true));
+  writeFileSync(pidFile(state, tree), String(child.pid));
+  await stopTypist(state, tree);
+  const before = readFileSync(file, "utf8");
+  await wait(120);
+  expect(readFileSync(file, "utf8")).toBe(before);
+}, 10000);
+it("reaps a writing child after a successful Tirion exit and removes its home", async () => {
+  const { state, tree } = await repo();
+  vi.stubEnv("PATH", `${state}:${process.env.PATH}`);
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
+  const trace = join(state, "heartbeat");
+  writeFileSync(
+    join(state, "tirion"),
+    `#!/bin/sh
+"${process.execPath}" -e 'const fs=require("node:fs"), home=process.env.HOME;
+setInterval(()=>{fs.mkdirSync(home,{recursive:true});fs.appendFileSync(home+"/busy",".");fs.appendFileSync(process.argv[1],".")},10);
+setTimeout(()=>process.exit(),5000)' '${trace}' </dev/null >/dev/null 2>&1 &
+while [ ! -s '${trace}' ]; do sleep 0.02; done
+echo '{"outcome":{"status":"completed"}}'`,
+    { mode: 0o755 },
+  );
+  expect(await tirionTypist(state).run("type", tree)).toMatchObject({ kind: "complete" });
+  const before = readFileSync(trace, "utf8");
+  await wait(120);
+  expect(readFileSync(trace, "utf8")).toBe(before);
+  expect((await fs.readdir(state)).some((n) => n.startsWith("home-"))).toBe(false);
+}, 10000);
+it("retries a busy home, then journals deferred cleanup without losing the completed result", async () => {
+  const { state, tree } = await repo();
+  const journal = fileJournal(join(state, "out"));
+  vi.stubEnv("PATH", `${state}:${process.env.PATH}`);
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+  writeFileSync(
+    join(state, "tirion"),
+    `#!/bin/sh\necho '{"outcome":{"status":"completed"},"usage":{"total_tokens":42}}'`,
+    { mode: 0o755 },
+  );
+  const remove = fs.rm;
+  let tries = 0;
+  vi.spyOn(fs, "rm").mockImplementation(async (path, options) => {
+    if (String(path).startsWith(join(state, "home-"))) {
+      tries++;
+      throw Object.assign(new Error("still writing"), { code: "ENOTEMPTY" });
+    }
+    return remove(path, options);
+  });
+  expect(await tirionTypist(state, undefined, journal).run("type", tree)).toMatchObject({
+    kind: "complete",
+    tokensUsed: 42,
+  });
+  expect(tries).toBeGreaterThan(1);
+  expect(await journal.list()).toMatchObject([
+    {
+      step: "cleanup",
+      outcome: "deferred",
+      evidence: { detail: expect.stringMatching(/home-.*ENOTEMPTY/) },
+    },
+  ]);
+}, 10000);
 it("charges only uncached input and output from Tirion's recorded turn, never the session", () => {
   // run1.json from night-typist-spike, stripped of text, identifiers and request details.
   const recording = readFileSync(join(import.meta.dirname, "tirion-run1.json"), "utf8");
@@ -192,6 +277,13 @@ it("handles status, limits, usage and malformed replies without exposing model t
       "",
     ),
   ).toMatchObject({ kind: "complete", tokensUsed: 9 });
+});
+it("closes local IPC and the network but still allows the worktree checker", () => {
+  const config = readFileSync(resolve("config/typist.toml"), "utf8");
+  const section = (name: string) => config.split(`[${name}]`)[1]?.split(/^\[/m)[0];
+  expect(section("permissions.shell_sandbox")).toMatch(/^local_ipc\s*=\s*"closed"$/m);
+  expect(section("access_profiles.typist")).toMatch(/^network\s*=\s*"deny"$/m);
+  expect(section("permissions")).toContain("Bash(./.typist/check *)");
 });
 it("isolates the Typist, blocks questions and previews by absolute path without staging the checker", async () => {
   const { state, tree, base } = await repo();
@@ -430,6 +522,42 @@ it("doctor refuses a gap, then pins the same preflight paths for the room and a 
     for (const [v, path] of Object.entries(paths))
       expect(args).toContain(`--interpreter\n${v}=${path}\n`);
   }
+});
+
+it("pins interpreters when recovery certifies a moved-base merge before doctor", async () => {
+  const { state, bench, tree, base } = await repo();
+  writeFileSync(join(tree.path, "other"), "parallel change");
+  const parent = (await bench.commit(tree, batch.file, 0)).headSha;
+  writeFileSync(join(tree.path, batch.file), "def f() -> None: pass\n");
+  const merge = (await bench.commit(tree, batch.file, 0)).headSha;
+  const compared = await bench.mergeTree(base, merge);
+  if (!compared || compared.same) throw new Error("Expected a moved base");
+  const paths = { "3.14": join(state, "python 3.14") };
+  const survey = { schema_version: 1, sha: merge, interpreters: paths, files: [] };
+  const trace = join(state, "trace");
+  vi.stubEnv("PATH", `${state}:${process.env.PATH}`);
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
+  writeFileSync(
+    join(state, "uv"),
+    `#!/bin/sh
+case "$*" in *"witness survey"*) echo '${JSON.stringify(survey)}'; exit 0;; esac
+printf '%s\\n' "$@" > '${trace}'
+exit 2`,
+    { mode: 0o755 },
+  );
+  const cli = witnessCli({
+    repo: bench.repo,
+    files: "*.py",
+    tests: "tests",
+    minPython: "3.13",
+    staticOnlyPython: ["3.13"],
+  });
+  await expect(cli.certify(compared.worktree, batch.file, merge)).rejects.toThrow("witness_error");
+  const args = readFileSync(trace, "utf8");
+  expect(args).toContain(`--base\n${parent}\n--head\n${merge}\n`);
+  expect(args).toContain(`--static-only\n3.13\n--interpreter\n3.14=${paths["3.14"]}\n`);
 });
 
 it("supervises the real wrapper; neither child gets git credentials in argv or environment", async () => {

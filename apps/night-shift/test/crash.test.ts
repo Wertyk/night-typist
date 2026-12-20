@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { processInspectionEnv } from "@night-typist/adapters";
+import { git, processInspectionEnv, sqliteState } from "@night-typist/adapters";
 import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
 
 const steps = [
@@ -76,6 +76,7 @@ function fixture(two = false) {
       child.on("close", (code, signal) => {
         if (code || !out.split("\n")[0]?.includes("recorded"))
           return fail(new Error(`${code}: ${out}\n${err}`));
+        if (err.includes("OMEGA_WORKFLOW_TOOL_JOURNAL_ABSENT")) return fail(new Error(err));
         done(signal);
       });
     });
@@ -143,6 +144,8 @@ describe("actual SIGKILL and cold start", () => {
     "open_pr:during",
     "push:during",
     "base:during",
+    "ambiguous:during",
+    "journal:during",
   ])("reconciles %s exactly once", { timeout: 90000 }, async (point, ctx) => {
     const f = fixture();
     ctx.onTestFinished(f.cleanup);
@@ -158,6 +161,102 @@ describe("actual SIGKILL and cold start", () => {
     expect(report).toContain("resumed");
     expect(report).not.toContain("checkpoint_set_aside");
   });
+  function expire(state: string) {
+    const common = sqliteState(join(state, ".."));
+    common.put("deadline", 1);
+    common.close();
+  }
+  it.each(["merge:before", "merge:during", "open_pr:during", "await_gate:before"])(
+    "deadline: drains %s but does not start the next batch",
+    async (point) => {
+      const f = night();
+      expect(await f.run(point)).toBe("SIGKILL");
+      expire(f.state);
+      expect(await f.run("")).toBeNull();
+      const store = sqliteState(f.state);
+      try {
+        expect(store.get("active")).toBeNull();
+        expect(store.pending()).toEqual([]);
+        expect((await store.list()).map((b) => b.state)).toEqual([
+          "merged",
+          "planned",
+          "planned",
+          "planned",
+        ]);
+      } finally {
+        store.close();
+      }
+      const ledger = f.read(join(f.output, "ledger.md"));
+      expect(ledger).toContain("Merged: 1");
+      expect(ledger).toContain("Shift ended: shift_end");
+      const page = f.read(join(f.output, "report.md"));
+      expect(page).toContain("1 merged pull request");
+      expect(page).toContain("Time was up");
+      expect(JSON.parse(f.read(join(f.state, "effects.json"))).merges).toHaveLength(1);
+    },
+    30000,
+  );
+  it("afterbase: a later base commit does not hide an unreceipted merge", async () => {
+    const f = night();
+    expect(await f.run("base:during")).toBe("SIGKILL");
+    const repo = join(f.state, "remote.git");
+    const merged = await git(repo, "rev-parse", "master");
+    const tree = await git(repo, "rev-parse", "master^{tree}");
+    const later = await git(
+      repo,
+      "-c",
+      "user.name=test",
+      "-c",
+      "user.email=x@y",
+      "commit-tree",
+      tree,
+      "-p",
+      merged,
+      "-m",
+      "later",
+    );
+    await git(repo, "update-ref", "refs/heads/master", later, merged);
+    expect(await f.run("")).toBeNull();
+    expect(f.result()).toEqual(control);
+    expect(Object.values(JSON.parse(f.read(join(f.state, "effects.json"))).prs)[0]).toMatchObject({
+      mergeReceipt: merged,
+    });
+  }, 30000);
+  it("drains a deferred first target and a second target's orphan ledger intent after expiry", async () => {
+    const f = fixture(true);
+    onTestFinished(f.cleanup);
+    const settings = JSON.parse(f.read(f.config));
+    const slow = join(f.root, "slow.json");
+    writeFileSync(
+      slow,
+      JSON.stringify([{ name: "double", edits: ["int"], verdicts: ["certified"], blind: 2 }]),
+    );
+    settings.targets[0].recordings = slow;
+    writeFileSync(f.config, JSON.stringify(settings));
+    expect(await f.run("other/merge:during")).toBe("SIGKILL");
+    expire(f.state);
+    const other = join(f.state, "../other");
+    const missing = sqliteState(other);
+    missing.put("active", null);
+    missing.close();
+    rmSync(join(other, "checkpoint.json"));
+    expect(await f.run("")).toBeNull();
+    for (const dir of [f.state, other]) {
+      const s = sqliteState(dir);
+      try {
+        expect((await s.list())[0]?.state).toBe("merged");
+        expect(s.pending()).toEqual([]);
+        expect(s.get("active")).toBeNull();
+      } finally {
+        s.close();
+      }
+      const effects = JSON.parse(f.read(join(dir, "effects.json")));
+      for (const field of ["runs", "opens", "merges", "pushes"])
+        expect(effects[field]).toHaveLength(1);
+    }
+    expect(f.read(join(f.output, "ledger.md"))).toContain("Merged: 2");
+    expect(f.read(join(f.output, "report.md"))).toContain("2 merged pull requests");
+  }, 30000);
   it.each(["SIGTERM", "SIGINT"] as const)(
     "drains on %s and resumes without losing a step",
     async (signal) => {

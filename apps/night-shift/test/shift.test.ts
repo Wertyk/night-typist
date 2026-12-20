@@ -9,10 +9,18 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { acquireLock, readJson, sqliteState, writeJson } from "@night-typist/adapters";
+import {
+  acquireLock,
+  Misconfiguration,
+  readJson,
+  sqliteState,
+  writeJson,
+} from "@night-typist/adapters";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { pauseMs } from "../src/actions.ts";
 import { main } from "../src/cli.ts";
+import * as probes from "../src/doctor.ts";
+import { ShiftEnded } from "../src/outages.ts";
 import { typistBrief } from "../src/typist-brief.ts";
 
 const batch = {
@@ -350,6 +358,29 @@ it("grows pauses up to fifteen minutes regardless of a provider's suggestion", (
     5000, 10000, 30000, 900000, 900000,
   ]);
 });
+it.each(["expired", "denied", "invalid"])(
+  "reports preflight result %s without creating a checkout",
+  async (scenario) => {
+    const f = fixture({ targets: [{ name: "missing" }] });
+    vi.stubEnv("GITHUB_TOKEN", "sentinel");
+    const preflight = vi.spyOn(probes, "preflight").mockImplementation(async (config) => {
+      if (scenario === "expired") throw new ShiftEnded();
+      if (scenario === "denied") throw new Misconfiguration("denied");
+      return config;
+    });
+    const fetch = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("No network"));
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+      vi.restoreAllMocks();
+    });
+    const status = await main(["start", "--config", "shift.json", "--shift", "test"], f.root);
+    expect(status).toBe(scenario === "expired" ? 0 : 2);
+    expect(preflight).toHaveBeenCalledOnce();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(f.read("ledger.md")).toContain(scenario === "expired" ? "shift_end" : "misconfigured");
+    expect(f.read("report.md")).toContain(scenario === "expired" ? "Time was up" : "Setup failed");
+  },
+);
 it("checks arguments, credential and time boundaries before doing any live work", async () => {
   const f = fixture();
   for (const args of [
@@ -391,6 +422,7 @@ it("drains a running step, resumes its checkpoint and ends after five unexpected
   writeFileSync(gate, JSON.stringify(answers));
   expect(await f.run()).toBe(0);
   expect(f.read("ledger.md")).not.toContain("unexpected_errors");
+  expect(f.read("report.md")).toMatch(/second try.*failed/i);
   const five = fixture({ recordings: join(f.root, "five.json") });
   writeFileSync(
     join(f.root, "five.json"),

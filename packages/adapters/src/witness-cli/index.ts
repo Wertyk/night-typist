@@ -4,6 +4,7 @@ import type { Surveyor, WitnessBench } from "@night-typist/application";
 import { z } from "zod";
 import { Misconfiguration } from "../failures.ts";
 import { git } from "../git-workbench/index.ts";
+import { whileLocked } from "../housekeeping.ts";
 import { command } from "../process.ts";
 import { interpreters, type PythonOptions, pythonFlags, surveyedPython } from "./python.ts";
 
@@ -80,9 +81,12 @@ export function witnessCli(options: Options) {
       ? []
       : (options.pythonPath ?? []),
   );
-  const prefix = ["run", "--project", options.witnessProject ?? "witness"];
+  const prefix = ["run", "--frozen", "--project", options.witnessProject ?? "witness"];
   function run(args: string[]) {
-    return command("uv", [...prefix, "witness", ...args], process.cwd(), {}, 1_800_000);
+    return whileLocked(
+      () => command("uv", [...prefix, "witness", ...args], process.cwd(), {}, 1_800_000),
+      /directory not empty|resource busy|ENOTEMPTY|EBUSY/i,
+    );
   }
   async function invoke<T>(args: string[], decode: (text: string, code: number) => T) {
     for (let i = 0; i < 2; i++) {
@@ -108,10 +112,9 @@ export function witnessCli(options: Options) {
     }
     throw new WitnessError();
   }
-  return {
+  const cli = {
     async survey(preflight = false) {
-      // A regular survey lists what is installed. Doctor requires a complete
-      // matrix, including on resume, before constructing either adapter.
+      // A regular survey lists what is installed. Doctor requires a complete matrix.
       const required = preflight
         ? ["--min-python", options.minPython, ...pythonFlags(options, {})]
         : [];
@@ -145,6 +148,8 @@ export function witnessCli(options: Options) {
     },
     async certify(tree, file, headSha) {
       const baseSha = await git(tree.path, "rev-parse", `${headSha}^`);
+      // Recovery can recheck a moved-base merge before doctor or planning runs.
+      if (!paths) await cli.survey();
       return invoke(
         [
           "certify",
@@ -198,4 +203,5 @@ export function witnessCli(options: Options) {
       );
     },
   } satisfies Surveyor & WitnessBench;
+  return cli;
 }

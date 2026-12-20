@@ -1,13 +1,15 @@
-import { decisionNames, type MorningFacts } from "./morning-facts.ts";
+import { decisionNames, type LibraryFacts, type MorningFacts } from "./morning-facts.ts";
 import { certificate, format, type Ink } from "./morning-format.ts";
 import { highlights } from "./morning-highlights.ts";
+import { recoveryLines } from "./morning-recovery.ts";
 import type { Row } from "./morning-rows.ts";
 import { duration, localTime } from "./morning-time.ts";
 import { opinionLedger } from "./second-opinion.ts";
 
 function proof(row: Row, ink: Ink) {
   const links = [];
-  if (row.head) links.push(ink.link(row.head.slice(0, 8), certificate(row.certificate)));
+  const sha = row.certificate ?? row.head;
+  if (sha) links.push(ink.link(sha.slice(0, 8), certificate(row.certificate)));
   if (row.gate) links.push(ink.link(`SonarQube: ${row.gate}`, ink.analysis(row)));
   return links.join(" · ");
 }
@@ -85,6 +87,8 @@ function diagnostics(facts: MorningFacts, ink: Ink) {
   ];
   for (const fact of highlights(facts))
     lines.push(`- ${ink.prose(fact.text)} ${ink.link("Source", fact.source)}`);
+  for (const line of recoveryLines(facts, ink)) lines.push(`- ${line}`);
+  for (const item of facts.cleanup ?? []) lines.push(`- ${ink.text(item)}`);
   for (const item of facts.recoveries) lines.push(`- ${ink.text(item)}`);
   for (const error of facts.errors)
     lines.push(`- ${ink.text(typeof error === "string" ? error : error.raw)}`);
@@ -92,32 +96,34 @@ function diagnostics(facts: MorningFacts, ink: Ink) {
     lines.push(
       `- No events ${clock(from)} to ${clock(to)} ${ink.text(time.zone)} (${duration(to - from)})`,
     );
-  for (const lib of libraries) {
-    const { usage, tokensUsed } = lib.stats;
-    lines.push("", `## ${ink.text(lib.name)}`, "");
-    if (lib.error) lines.push(`- misconfigured: ${ink.text(lib.error)}`);
-    else if (!lib.started) lines.push("Not started");
-    lines.push(
-      `- Hinted: ${lib.before ?? "unknown"} before, ${lib.typed} added, ${lib.already} already done on the base, ${lib.after ?? "unknown"} after; ${lib.left ?? "unknown"} left.`,
-      `- Merged: ${lib.merged} · Waiting: ${lib.waiting}`,
-      `- Tokens used: ${tokensUsed}`,
-    );
-    if (lib.reconstructed) {
-      const { baseSha, origin } = lib.reconstructed;
-      const survey = ink.link("computed later", `survey-${lib.name}.json`);
-      lines.push(
-        `- Opening survey ${survey} by the Witness at ${ink.text(baseSha.slice(0, 8))} (${ink.text(origin)}).`,
-      );
-    }
-    if (lib.opinion) lines.push("", ...opinionLedger(lib.name, lib.opinion, ink));
-    if (usage)
-      lines.push(
-        `- Input tokens: ${usage.input}`,
-        `- Cached input tokens: ${usage.cached}`,
-        `- Output tokens: ${usage.output}`,
-      );
-  }
+  for (const lib of libraries) lines.push(...libraryRecord(lib, ink));
   return lines.join("\n");
+}
+function libraryRecord(lib: LibraryFacts, ink: Ink) {
+  const { usage, tokensUsed } = lib.stats;
+  const lines = ["", `## ${ink.text(lib.name)}`, ""];
+  if (lib.error) lines.push(`- misconfigured: ${ink.text(lib.error)}`);
+  else if (!lib.started) lines.push("Not started");
+  lines.push(
+    `- Hinted: ${lib.before ?? "unknown"} before, ${lib.typed} added, ${lib.already} already done on the base, ${lib.after ?? "unknown"} after; ${lib.left ?? "unknown"} left.`,
+    `- Merged: ${lib.merged} · Waiting: ${lib.waiting}`,
+    `- Tokens used: ${tokensUsed}`,
+  );
+  if (lib.reconstructed) {
+    const { baseSha, origin } = lib.reconstructed;
+    const survey = ink.link("computed later", `survey-${lib.name}.json`);
+    lines.push(
+      `- Opening survey ${survey} by the Witness at ${ink.text(baseSha.slice(0, 8))} (${ink.text(origin)}).`,
+    );
+  }
+  if (usage)
+    lines.push(
+      `- Input tokens: ${usage.input}`,
+      `- Cached input tokens: ${usage.cached}`,
+      `- Output tokens: ${usage.output}`,
+    );
+  if (lib.opinion) lines.push("", ...opinionLedger(lib.name, lib.opinion, ink));
+  return lines;
 }
 function times({ time }: MorningFacts, ink: Ink) {
   const clock = localTime(time.zone);

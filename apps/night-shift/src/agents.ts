@@ -157,6 +157,7 @@ export function workflowAgents(c: Crew, a: Active, supplied?: ModelProvider) {
     instructions: `${safety} Choose one offered batch. You see facts, not code. In at most 50 words say why this batch now and what to watch. Use only complexity, open SonarQube issues on these lines, tests, annotation readers and batches that failed in the same file. Never suggest types, signatures, imports, aliases, docstrings or commands. Use plain prose, no backticks or arrows.`,
     tools: [
       tool({
+        annotations: { idempotent: true },
         name: "pick_batch",
         description: "Pick an offered batch",
         inputSchema: { batchId: "string", brief: "string" },
@@ -171,6 +172,7 @@ export function workflowAgents(c: Crew, a: Active, supplied?: ModelProvider) {
     instructions: `${safety} Explain the failure or ask a human a specific question in at most 50 words. You cannot approve. Name a type only if the Witness or mypy reported it in the reasons (fromWitness is true), never from the diff. No signatures, imports, aliases, docstrings, commands, backticks or arrows.`,
     tools: [
       tool({
+        annotations: { idempotent: true },
         name: "send_back",
         description: "Return feedback",
         inputSchema: { feedback: "string" },
@@ -178,6 +180,7 @@ export function workflowAgents(c: Crew, a: Active, supplied?: ModelProvider) {
           typeof feedback === "string" ? review({ feedback }) : { accepted: false },
       }),
       tool({
+        annotations: { idempotent: true },
         name: "ask_human",
         description: "Request a human decision",
         inputSchema: { question: "string" },

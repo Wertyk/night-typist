@@ -37,7 +37,15 @@ export type Publication = {
   readonly branch: Branch;
 };
 
-export type MergeResult = { readonly receipt: string | null; readonly decision: Decision };
+type MergeEvidence = {
+  readonly tree?: "certified" | "moved" | "unverified";
+  readonly parent?: string;
+  readonly verification?: Certificate | "witness_error";
+};
+export type MergeResult = MergeEvidence & {
+  readonly receipt: string | null;
+  readonly decision: Decision;
+};
 
 type Explanations = {
   readonly omissions?: Readonly<Record<string, string>>;
@@ -65,6 +73,8 @@ export type StoredBatch = {
   readonly file: string;
   readonly functions: readonly SurveyFunction[];
   readonly state: BatchState;
+  /** Only the first unexpected crew park is eligible for a last turn. */
+  readonly retryFrom?: BatchState;
   readonly attempts: readonly AttemptRecord[];
   /** Certified work awaiting a visible gate, not a spent attempt. */
   readonly pendingGate?: AttemptRecord;
@@ -88,6 +98,11 @@ export type CommitResult = Explanations &
   };
 
 export interface Workbench {
+  /** Null means an absent or broken Git object, never a transport failure. */
+  mergeTree(
+    head: string,
+    merge: string,
+  ): Promise<{ same: true } | { same: false; parent: string; worktree: Worktree } | null>;
   /** A committed worktree must be recoverable even before the next batch save. */
   findAttempt(
     ref: AttemptRef,
@@ -128,7 +143,7 @@ export type Branch = {
 };
 
 export type PullDescription = { title: string; body: string };
-export type PullRequest = {
+export type PullRequest = MergeEvidence & {
   readonly description?: PullDescription;
   readonly url: string;
   readonly number: number;
@@ -145,7 +160,8 @@ export type BaseMoved = { readonly state: "base_moved"; readonly baseSha: string
 export interface Forge {
   findBranch(branchName: string): Promise<Branch | null>;
   push(branchName: string, headSha: string): Promise<Branch>;
-  findPullRequest(branchName: string): Promise<PullRequest | null>;
+  /** A pending POST/PUT needs more than a single negative observation. */
+  findPullRequest(branchName: string, pending?: "open" | PullRequest): Promise<PullRequest | null>;
   openPullRequest(
     branchName: string,
     baseSha: string,
@@ -154,13 +170,14 @@ export interface Forge {
   ): Promise<PullRequest>;
   updatePullRequest?(pr: PullRequest, description: PullDescription): Promise<void>;
   setPullRequestState(pr: PullRequest, state: "open" | "closed"): Promise<PullRequest>;
-  /** Pin both commits atomically; a race with a base update must not merge untested code. */
+  /** Pin the head. Some forges cannot also pin the base; verify the resulting tree. */
   merge(pullRequest: PullRequest, headSha: string, baseSha: string): Promise<string | BaseMoved>;
   headOfBaseBranch(): Promise<string>;
 }
 
 export type GateCheck = {
   readonly status: GateResult["status"] | "blind";
+  readonly feedback?: readonly string[];
   readonly issues: readonly Issue[];
 };
 
@@ -179,7 +196,11 @@ export type LedgerEntry = {
 export interface EffectLedger {
   lookup(key: string): Promise<LedgerEntry | null>;
   recordIntent(key: string): Promise<void>;
+  /** Release an unfulfilled intent after the outside lookup confirmed absence. */
+  releaseIntent(key: string): Promise<void>;
   recordOutcome(key: string, receipt: unknown): Promise<void>;
+  /** Enrich only the matching, already recorded merge; never replace an effect. */
+  recordMergeEvidence(key: string, confirmed: PullRequest): Promise<void>;
 }
 
 /** Scoped to one shift. The initial plan and all its batches are one atomic write. */

@@ -8,6 +8,7 @@ import {
   readShift,
   recordShift,
 } from "@night-typist/adapters";
+import { withShiftTemp } from "@night-typist/adapters/process";
 import { doctor } from "./doctor.ts";
 import { snapshot, writeMorning } from "./morning.ts";
 import { start } from "./night.ts";
@@ -113,12 +114,14 @@ export async function main(
   const hours = number(values.hours, 7),
     limit = number(values["max-batches"], Number.MAX_SAFE_INTEGER);
   if (!Number.isSafeInteger(limit)) throw new Error("Invalid batch limit");
-  const release = acquireLock(state);
-  try {
-    return await start({ id, state, output, config, local, hours, limit, signal });
-  } finally {
-    release();
-  }
+  return withShiftTemp(root, id, async () => {
+    const release = acquireLock(state);
+    try {
+      return await start({ id, state, output, config, local, hours, limit, signal });
+    } finally {
+      release();
+    }
+  });
 }
 if (import.meta.main) {
   const controller = new AbortController();

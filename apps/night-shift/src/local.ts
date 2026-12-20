@@ -1,20 +1,31 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import {
+  Ambiguous,
   git,
   type gitWorkbench,
   pidFile,
   readJson,
   readRecording,
+  removeTemporary,
   stopTypist,
+  sweepTemporary,
   writeJson,
 } from "@night-typist/adapters";
 import {
   type CodeTypist,
   type Forge,
+  type Journal,
   type PullRequest,
   type QualityGate,
   type Surveyor,
@@ -56,23 +67,29 @@ export async function prepareLocal(
   state: string,
   base: string,
   recordings = resolve(import.meta.dirname, "../../../shifts/recorded.json"),
+  journal?: Journal,
 ) {
   const remote = join(state, "remote.git"),
     file = join(state, "answers.json");
   if (!existsSync(file)) writeJson(file, readJson(recordings));
   const recording = Array.isArray(readJson(file)) ? null : readRecording(file);
+  await sweepTemporary(state, /^(?:remote\.tmp|seed|seed-[a-zA-Z0-9]{6})$/, journal);
   if (existsSync(remote)) return { remote, recording };
-  const staging = join(state, "remote.tmp");
-  rmSync(staging, { recursive: true, force: true });
-  if (recording) {
-    const bundle = resolve(dirname(recordings), "base.bundle");
-    await git(state, "clone", "--bare", "--branch", base, "--", bundle, staging);
-    await git(staging, "config", "core.logAllRefUpdates", "true");
+  const scratch = mkdtempSync(join(state, "seed-"));
+  const staging = join(scratch, "remote.git");
+  try {
+    if (recording) {
+      const bundle = resolve(dirname(recordings), "base.bundle");
+      await git(state, "clone", "--bare", "--branch", base, "--", bundle, staging);
+      await git(staging, "config", "core.logAllRefUpdates", "true");
+    } else await seedLocal(join(scratch, "seed"), file, base, staging);
     renameSync(staging, remote);
     return { remote, recording };
+  } finally {
+    await removeTemporary(scratch, journal);
   }
-  const temp = join(state, "seed");
-  rmSync(temp, { recursive: true, force: true });
+}
+async function seedLocal(temp: string, file: string, base: string, staging: string) {
   mkdirSync(join(temp, "examples"), { recursive: true });
   for (const a of readJson<Answer[]>(file)) {
     if (!/^\w+$/.test(a.name)) throw new Error("Invalid recording");
@@ -90,10 +107,7 @@ export async function prepareLocal(
     "-m",
     "Unannotated examples",
   );
-  await git(state, "clone", "--bare", temp, staging);
-  renameSync(staging, remote);
-  rmSync(temp, { recursive: true, force: true });
-  return { remote, recording };
+  await git(temp, "clone", "--bare", temp, staging);
 }
 
 // A detached writer models the CLI surviving its supervisor. Its only argument
@@ -125,6 +139,7 @@ type LocalForgeOptions = {
   save: () => void;
   inject: (p: string) => void;
   squash: boolean;
+  armed: (p: string) => boolean;
   exposed: (() => Promise<void>) | undefined;
 };
 function localForge({
@@ -135,6 +150,7 @@ function localForge({
   save,
   inject,
   squash,
+  armed,
   exposed,
 }: LocalForgeOptions): Forge {
   const headOfBaseBranch = () => git(remote, "rev-parse", `refs/heads/${base}`);
@@ -191,11 +207,20 @@ function localForge({
       const branch = await findBranch(name);
       if (!branch) throw new Error("Missing branch");
       const updated = { ...pr, headSha: branch.headSha };
-      const head = await headOfBaseBranch();
-      const source = squash
-        ? await git(remote, "log", "-1", "--format=%(trailers:key=Source-Head,valueonly)", head)
-        : head;
-      return branch.headSha === source ? merged(name, updated, head) : updated;
+      // The base can advance again before the PR log catches up with update-ref.
+      const format = squash ? "%H %(trailers:key=Source-Head,valueonly,separator=)" : "%H %H";
+      const history = await git(
+        remote,
+        "log",
+        "--first-parent",
+        `--format=${format}`,
+        `${pr.baseSha}..refs/heads/${base}`,
+      );
+      const receipt = history
+        .split("\n")
+        .find((line) => line.endsWith(` ${branch.headSha}`))
+        ?.split(" ")[0];
+      return receipt ? merged(name, updated, receipt) : updated;
     },
     async openPullRequest(name, baseSha, headSha) {
       const number = effects.opens.push(name);
@@ -244,6 +269,7 @@ function localForge({
       await exposed?.();
       merged(name, pr, commit);
       inject("merge:during");
+      if (armed("ambiguous:during")) throw new Ambiguous("Lost merge reply");
       return commit;
     },
   };
@@ -390,6 +416,16 @@ export function localServices(
     typist,
     witness,
     qualityGate,
-    forge: localForge({ repo: bench.repo, remote, base, effects, save, inject, squash, exposed }),
+    forge: localForge({
+      repo: bench.repo,
+      remote,
+      base,
+      effects,
+      save,
+      inject,
+      squash,
+      armed,
+      exposed,
+    }),
   };
 }

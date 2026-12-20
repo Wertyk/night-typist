@@ -63,8 +63,10 @@ export function audit(plan: Counts, actual: Counts, cuts: Point[]) {
       extra = subtract(found, wanted);
     const wrong = field === "runs" ? subtract(extra, allowed) : extra;
     const honest = subtract(extra, wrong);
-    const comment = honest.length ? `   killed half-way: ${honest.join(", ")}` : "";
-    const numbers = [wanted.length, found.length, extra.length]
+    const comment = honest.length
+      ? `   ${honest.length} killed half-way: ${honest.join(", ")}`
+      : "";
+    const numbers = [wanted.length, found.length, wrong.length]
       .map((n) => String(n).padStart(11))
       .join("");
     lines.push(`${title.padEnd(15)}${numbers}${comment}`);

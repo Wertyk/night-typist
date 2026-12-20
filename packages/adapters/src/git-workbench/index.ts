@@ -1,9 +1,17 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync } from "node:fs";
+import fs from "node:fs/promises";
 import { basename, join } from "node:path";
-import type { AttemptRef, TokenSpend, Workbench, Worktree } from "@night-typist/application";
+import type {
+  AttemptRef,
+  Journal,
+  TokenSpend,
+  Workbench,
+  Worktree,
+} from "@night-typist/application";
 import type { Batch } from "@night-typist/domain";
 import { gitFailure } from "../failures.ts";
+import { housekeeping, removeTemporary, sweepTemporary, whileLocked } from "../housekeeping.ts";
 import { readJson, writeJson } from "../journal/index.ts";
 import { command } from "../process.ts";
 
@@ -21,7 +29,8 @@ export async function gitOutput(cwd: string, token: string, args: string[]) {
       GIT_CONFIG_VALUE_0: `Authorization: Basic ${auth}`,
     });
   }
-  const result = await command("git", args, cwd, env);
+  const run = () => command("git", args, cwd, env);
+  const result = await (args[0] === "push" ? run() : whileLocked(run));
   if (result.code !== 0) throw gitFailure(args[0] ?? "", result.code, result.stderr);
   return result.stdout;
 }
@@ -47,17 +56,22 @@ export async function gitWorkbench(
   base: string,
   email: string,
   token = "",
+  journal?: Journal,
 ) {
   const repo = join(state, "repo"),
     trees = join(state, "trees"),
     runs = join(state, "attempts");
   mkdirSync(trees, { recursive: true });
   mkdirSync(runs, { recursive: true });
+  await sweepTemporary(state, /^cloning(?:-[a-zA-Z0-9]{6})?$/, journal);
   if (!existsSync(repo)) {
-    const tmp = join(state, "cloning");
-    rmSync(tmp, { recursive: true, force: true });
-    await remoteGit(state, token, "clone", "--branch", base, "--", remote, tmp);
-    renameSync(tmp, repo);
+    const tmp = mkdtempSync(join(state, "cloning-"));
+    try {
+      await remoteGit(state, token, "clone", "--branch", base, "--", remote, tmp);
+      renameSync(tmp, repo);
+    } finally {
+      await removeTemporary(tmp, journal);
+    }
   }
   const meta = (tree: Worktree) => join(runs, `${basename(tree.path)}.json`);
   function entries() {
@@ -65,14 +79,27 @@ export async function gitWorkbench(
       .filter((p) => p.endsWith(".json"))
       .map((p) => readJson<Run>(join(runs, p)));
   }
-  async function removeTree(tree: Worktree) {
-    if (existsSync(join(tree.path, ".git")))
-      await git(repo, "worktree", "remove", "--force", tree.path);
-    else rmSync(tree.path, { recursive: true, force: true });
+  function removeTree(tree: Worktree) {
+    return housekeeping(
+      tree.path,
+      async () => {
+        if (existsSync(join(tree.path, ".git")))
+          await git(repo, "worktree", "remove", "--force", tree.path);
+        else await fs.rm(tree.path, { recursive: true, force: true });
+      },
+      journal,
+    );
   }
   async function cleanup(tree: Worktree) {
     await removeTree(tree);
-    rmSync(meta(tree), { force: true });
+    // Retire the attempt even if its disposable files are still busy. A later
+    // run of this attempt must never pick up the abandoned tree's edits.
+    await removeTemporary(meta(tree), journal);
+  }
+  for (const entry of readdirSync(trees, { withFileTypes: true })) {
+    if (!entry.isDirectory() || !/-\d+-[a-f0-9-]{36}$/.test(entry.name)) continue;
+    const tree = { path: join(trees, entry.name) };
+    if (!existsSync(meta(tree))) await removeTree(tree);
   }
   // Detached commits must outlive removal of the tree, including while a
   // failed gate waits for a new attempt or a stopped shift waits for a restart.
@@ -81,6 +108,7 @@ export async function gitWorkbench(
   }
   async function suspend() {
     for (const run of entries()) {
+      if (run.suspended) continue;
       if (!existsSync(join(run.worktree.path, ".git"))) {
         await cleanup(run.worktree);
         continue;
@@ -124,6 +152,30 @@ export async function gitWorkbench(
     };
   }
   const bench = {
+    async mergeTree(head, merge) {
+      if (![head, merge].every((sha) => /^[a-f0-9]{40}$/.test(sha))) return null;
+      if ((await command("git", ["cat-file", "-e", merge], repo)).code !== 0)
+        await remoteGit(repo, token, "fetch", "origin", base);
+      // Even if base advanced again, compare the two immutable objects, not FETCH_HEAD.
+      const args = ["rev-parse", `${head}^{tree}`, `${merge}^{tree}`, `${merge}^`, "--"];
+      const result = await command("git", args, repo);
+      if (result.code !== 0) {
+        if (
+          /bad (?:revision|object)|unknown revision|not a valid object|corrupt|unable to read tree|invalid object/i.test(
+            result.stderr,
+          )
+        )
+          return null;
+        throw gitFailure("rev-parse", result.code, result.stderr);
+      }
+      const [expected, actual, parent] = result.stdout.split("\n");
+      if (!expected || !actual || !parent) return null;
+      if (expected === actual) return { same: true };
+      // The Witness checks the checkout's HEAD, not just the two object ids.
+      // This is the private survey clone; refresh resets it before the next batch.
+      await git(repo, "checkout", "--detach", merge);
+      return { same: false, parent, worktree: { path: repo } };
+    },
     cleanup,
     findAttempt,
     async create(baseSha, batch, attempt) {
@@ -177,7 +229,13 @@ export async function gitWorkbench(
     },
     async cleanupAll() {
       for (const { worktree } of entries()) await cleanup(worktree);
-      await git(repo, "worktree", "prune", "--expire", "now");
+      await housekeeping(
+        "worktree-prune",
+        async () => {
+          await git(repo, "worktree", "prune", "--expire", "now");
+        },
+        journal,
+      );
     },
   };
 }

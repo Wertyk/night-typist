@@ -30,17 +30,30 @@ function latestFiles(rows: Row[], events: JournalEvent[]) {
     files.set(row.file, row);
   }
 }
-// The same batch id can occur in two libraries. Use the first stop in this
-// library's journal: a later failure recording a real decision doesn't undo it.
-function separateCrewErrors(rows: Row[], events: JournalEvent[]) {
+// The first stop on each turn decides who needs to act. A failure recording a
+// real decision doesn't undo it; the crew's second turn can reach a new one.
+function recoveryHistory(events: JournalEvent[]) {
+  const delayed = new Set<string>();
   const stops = new Map<string, string>();
+  const retried = new Set<string>();
   for (const e of events) {
-    if (e.step !== "unexpected" && e.step !== "park") continue;
     const id = e.batch ?? e.evidence.batch;
-    if (id && !stops.has(id)) stops.set(id, e.step);
+    if (!id || e.type === "replayed") continue;
+    if (e.outcome === "merge_tree_unverified") delayed.add(id);
+    if (e.step === "retry" && e.outcome === "unexpected_park") {
+      retried.add(id);
+      stops.delete(id);
+    } else if ((e.step === "unexpected" || e.step === "park") && !stops.has(id))
+      stops.set(id, e.step);
   }
+  return { delayed, stops, retried };
+}
+function applyRecovery(rows: Row[], events: JournalEvent[], parked: Set<string>) {
+  const { delayed, stops, retried } = recoveryHistory(events);
   for (const row of rows) {
-    if (!row.cause || stops.get(row.batchId) !== "unexpected") continue;
+    if (row.tree === "certified" && delayed.has(row.batchId)) row.rechecked = true;
+    if (retried.has(row.batchId)) row.crewRetry = true;
+    if (!parked.has(row.batchId) || !row.cause || stops.get(row.batchId) !== "unexpected") continue;
     row.crewError = true;
     row.cause = null;
     row.waiting = false;
@@ -59,17 +72,16 @@ function library(source: LibrarySource, events: readonly JournalEvent[]) {
     ? archiveRows(name, own, archive)
     : batches
         .filter(
-          (b) => b.pullRequest || b.state === "parked" || b.state === "merged" || b.attempts.length,
+          (b) =>
+            b.pullRequest ??
+            (b.state === "parked" || b.state === "merged" || b.attempts.length > 0),
         )
         .map((b) => evidenceRow(name, b, signatures));
   const parked = archive
     ? rows.filter((r) => r.waiting)
     : batches.filter((b) => b.state === "parked");
   const parkedIds = new Set(parked.map((b) => b.batchId));
-  separateCrewErrors(
-    rows.filter((r) => parkedIds.has(r.batchId)),
-    own,
-  );
+  applyRecovery(rows, own, parkedIds);
   latestFiles(rows, own);
   const typed = rows.reduce((n, r) => n + r.typed, 0);
   const already = batches
@@ -89,7 +101,8 @@ function library(source: LibrarySource, events: readonly JournalEvent[]) {
     reconstructed: null as { baseSha: string; origin: "plan" | "first claim" } | null,
     error,
     started,
-    stats: archive && !archive.data ? { ...stats, parked: parked.length } : stats,
+    stopped: end === "library_stopped",
+    stats: archive && !archive.data ? { ...stats, parked: parked.length } : { ...stats, typed },
     rows,
     typed,
     before: survey?.before ?? null,
@@ -184,13 +197,32 @@ export function morningFacts(
     .filter((e) => e.type === "error" || e.step === "misconfigured" || e.step === "unexpected")
     .map((e) => {
       const raw = `${e.evidence.target ?? "Shift"}: ${e.outcome}`;
-      if (e.step !== "unexpected") return raw;
       const id = e.batch ?? e.evidence.batch;
       const row = rows.find((r) => r.library === e.evidence.target && r.batchId === id);
-      return { raw, file: row?.file ?? e.evidence.file, parked: !!row?.crewError };
+      // A later comparison can supersede an earlier warning. Keep the original
+      // diagnostics in the ledger, but describe the final evidence on the page.
+      if (e.outcome === "merged_on_moved_base" || e.outcome === "merge_tree_unverified") {
+        if (row?.tree) return { raw, ledgerOnly: true };
+        return e.outcome === "merged_on_moved_base"
+          ? `${e.evidence.target ?? "Shift"}: the base branch changed before the merge.`
+          : `${e.evidence.target ?? "Shift"}: we have not yet confirmed that the merge matches the checked version.`;
+      }
+      if (e.step !== "unexpected") return raw;
+      return {
+        raw,
+        file: row?.file ?? e.evidence.file,
+        parked: !!row?.crewError,
+        ledgerOnly: !!row?.crewRetry,
+      };
     });
   for (const lib of libraries) if (lib.error) errors.push(`${lib.name}: ${lib.error}`);
   const recoveries = events.filter((e) => e.step === "resume").map((e) => e.outcome);
+  const cleanup = events
+    .filter((e) => e.step === "cleanup" && e.outcome === "deferred")
+    .map(
+      ({ evidence }) =>
+        `${evidence.target ?? "Shift"}: temporary folder left behind (${evidence.detail ?? "busy"})`,
+    );
   return {
     libraries,
     groups,
@@ -199,6 +231,7 @@ export function morningFacts(
     time: timeline(events, zone, crashes, rows),
     errors: [...new Set(errors)],
     recoveries,
+    cleanup,
   };
 }
 export type MorningFacts = ReturnType<typeof morningFacts>;

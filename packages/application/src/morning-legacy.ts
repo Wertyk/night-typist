@@ -13,6 +13,43 @@ function result(e: JournalEvent, gate?: JournalEvent): Cause | null {
   if (e.evidence.reason === "reads_annotations") return "reader";
   return "review";
 }
+function mergeCheck(events: JournalEvent[], batch: string | null) {
+  const last = events.findLast(
+    (e) =>
+      e.batch === batch &&
+      e.step === "merge" &&
+      (e.outcome === "merged_on_moved_base" ||
+        e.outcome === "merge_tree_unverified" ||
+        e.evidence.tree === "certified"),
+  );
+  if (!last) return;
+  if (last.outcome === "merged_on_moved_base") {
+    const { merge, parent } = last.evidence;
+    return { tree: "moved", merge, parent } as const;
+  }
+  return { tree: last.outcome === "merge_tree_unverified" ? "unverified" : "certified" } as const;
+}
+function archiveProof(
+  archive: Archive,
+  file: string,
+  head: string,
+  check: ReturnType<typeof mergeCheck>,
+) {
+  const changed = check && check.tree !== "certified";
+  const sha = check?.tree === "moved" ? check.merge : head;
+  const c = sha && check?.tree !== "unverified" ? archive.certificates.get(sha) : undefined;
+  const certified =
+    c?.verdict === "certified" &&
+    c.headSha === sha &&
+    c.file === file &&
+    checksPassed(c) &&
+    (check?.tree !== "moved" || c.baseSha === check.parent);
+  return {
+    changed,
+    proof: certified ? c : undefined,
+    hinted: c?.functions.filter((fn) => fn.annotated) ?? [],
+  };
+}
 function archivedRow(
   library: string,
   event: JournalEvent,
@@ -22,19 +59,17 @@ function archivedRow(
   const { headSha: head = "", file = "", pullRequest: url = "", reason = "" } = event.evidence;
   const number = Number(url.split("/").at(-1));
   const merged = event.outcome === "merged";
-  const c = archive.certificates.get(head);
-  const certified =
-    c?.verdict === "certified" && c.headSha === head && c.file === file && checksPassed(c);
+  const check = merged ? mergeCheck(events, event.batch) : undefined;
+  const { changed, proof, hinted } = archiveProof(archive, file, head, check);
   const gate = events.findLast((e) => e.step === "await_gate" && e.batch === event.batch);
   const omitted =
     archive.data?.omitted?.filter((o) => o.evidence.commit === head).map((o) => o.text) ?? [];
   const detail = events.findLast((e) => e.batch === event.batch && e.step === "typist")?.evidence
     .detail;
   const asked = Number(detail?.match(/^(\d+) functions?/)?.[1] ?? 0);
-  const typed = merged ? Math.max(0, asked - omitted.length) : 0;
-  const hinted = c?.functions.filter((fn) => fn.annotated) ?? [];
+  const typed = merged && (!changed || proof) ? Math.max(0, asked - omitted.length) : 0;
   const names = hinted.length === typed ? hinted.map((fn) => fn.qualname) : [];
-  const allSeen = certified && hinted.length >= typed && hinted.every((fn) => fn.witnessed);
+  const allSeen = proof && hinted.length >= typed && hinted.every((fn) => fn.witnessed);
   const unseen = names.filter((name) => !hinted.find((fn) => fn.qualname === name)?.witnessed);
   const unknown = allSeen || names.length ? 0 : typed;
   const findings: Finding[] = [];
@@ -51,17 +86,16 @@ function archivedRow(
   return {
     batchId: event.batch ?? "",
     targets:
-      certified && hinted.length === asked - omitted.length
-        ? hinted.map((fn) => fn.qualname)
-        : names,
+      proof && hinted.length === asked - omitted.length ? hinted.map((fn) => fn.qualname) : names,
     blockers: [],
     tries: event.attempt ?? 0,
     library,
     file,
     pr: number ? { number, url } : null,
     head,
-    certificate: certified ? head : null,
-    gate: gate?.outcome ?? null,
+    certificate: proof?.headSha ?? null,
+    tree: check?.tree,
+    gate: changed ? null : (gate?.outcome ?? null),
     merged,
     waiting: event.outcome === "parked",
     cause: result(event, gate),
@@ -72,7 +106,7 @@ function archivedRow(
     names,
     unseen,
     omitted,
-    ...hintEvidence(merged && certified ? c : null),
+    ...hintEvidence(merged && proof ? proof : null),
     unknown,
   };
 }
