@@ -1,9 +1,10 @@
 import type { EffectLedger } from "./ports.ts";
-import type { Result } from "./result.ts";
+import type { Failure, Result } from "./result.ts";
 
 export type LookupResult<T> =
   | { readonly kind: "happened"; readonly receipt: T }
   | { readonly kind: "not_happened" }
+  | { readonly kind: "blocked"; readonly error: Failure }
   | { readonly kind: "unknown" };
 
 export type OnceOnlyOptions<T> = {
@@ -36,6 +37,7 @@ export function onceOnly(ledger: EffectLedger) {
     }
 
     const outside = await options.lookup();
+    if (outside.kind === "blocked") return { ok: false, error: outside.error };
     if (outside.kind === "unknown") {
       return { ok: false, error: { code: "cannot_lookup", message: `Cannot check ${key}` } };
     }
@@ -44,7 +46,7 @@ export function onceOnly(ledger: EffectLedger) {
       return { ok: true, value: { receipt: outside.receipt, repeated: true } };
     }
 
-    await ledger.recordIntent(key);
+    if (!recorded?.intent) await ledger.recordIntent(key);
     const receipt = await options.act();
     await ledger.recordOutcome(key, receipt);
     return { ok: true, value: { receipt, repeated: false } };

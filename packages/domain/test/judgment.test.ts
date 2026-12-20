@@ -4,6 +4,15 @@ import { type Certificate, type GateResult, judge, mayMerge, splitIssues } from 
 const issue = { rule: "complexity", file: "thing.py", message: "Too many branches", line: 9 };
 const old = { ...issue, line: 5 };
 const fresh = { ...issue, rule: "types", message: "Fix this hint" };
+const required = [
+  "scope",
+  "syntax",
+  "same_program",
+  "comments",
+  "tests",
+  "mypy",
+  "runtime_evidence",
+];
 const certificate: Certificate = {
   schemaVersion: 1,
   headSha: "a".repeat(40),
@@ -17,7 +26,7 @@ const certificate: Certificate = {
   verdict: "certified",
   reasons: [],
   functions: [{ qualname: "f", line: 4, annotated: true, witnessed: true }],
-  checks: [{ name: "ast", status: "passed" }],
+  checks: required.map((name) => ({ name, status: "passed" })),
 };
 const rejected = {
   ...certificate,
@@ -33,10 +42,24 @@ const passed: GateResult = {
 const failed = { ...passed, status: "failed" } as const;
 const skipped = {
   ...certificate,
-  checks: [...certificate.checks, { name: "tests", status: "skipped" }],
+  checks: certificate.checks.map((check) =>
+    check.name === "tests" ? { ...check, status: "skipped" as const } : check,
+  ),
 } as const;
 
 describe("splitIssues", () => {
+  it("spends each matching baseline occurrence just once in PR order", () => {
+    const second = { ...issue, line: 12 };
+    const third = { ...issue, line: 17 };
+    expect(splitIssues([issue, second], [old])).toEqual({
+      oldIssues: [issue],
+      newIssues: [second],
+    });
+    expect(splitIssues([issue, fresh, second, third], [old, old])).toEqual({
+      oldIssues: [issue, second],
+      newIssues: [fresh, third],
+    });
+  });
   it("ignores line churn but requires the same rule, file and message", () => {
     const newIssues = [
       fresh,
@@ -80,6 +103,27 @@ describe("judge", () => {
       reasons: [expect.stringContaining(fresh.message)],
     });
     expect(judge(certificate, failed, 1)).toMatchObject({ reason: expect.stringMatching(/debt/) });
+  });
+});
+
+describe("Witness check names", () => {
+  it.each(required)("both guards require exactly one passed %s", (name) => {
+    const others = certificate.checks.filter((check) => check.name !== name);
+    for (const checks of [
+      others,
+      [...others, { name: "unknown", status: "passed" } as const],
+      [...certificate.checks, { name, status: "passed" } as const],
+      [...others, { name, status: "failed" } as const],
+    ]) {
+      const invalid = { ...certificate, checks };
+      expect(mayMerge(invalid, passed)).toBe(false);
+      expect(judge(invalid, passed, 1).kind).toBe("human");
+    }
+  });
+  it("does not depend on order", () => {
+    expect(mayMerge({ ...certificate, checks: [...certificate.checks].reverse() }, passed)).toBe(
+      true,
+    );
   });
 });
 

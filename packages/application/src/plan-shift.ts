@@ -26,6 +26,19 @@ export async function planShift(
   deps: PlanShiftDeps,
   options: PlanShiftOptions,
 ): Promise<Result<PlanShiftValue>> {
+  const { shiftId } = options;
+  const prior = await deps.store.loadPlan(shiftId);
+  if (prior) {
+    await deps.journal.append({
+      type: "replayed",
+      batch: null,
+      attempt: null,
+      step: "plan_shift",
+      outcome: "replayed",
+      evidence: { shiftId },
+    });
+    return success({ shiftId, planned: prior.planned, parked: prior.parked });
+  }
   const survey = await deps.surveyor.survey();
   const plan = planBatches(survey, { maxFunctions: options.maxFunctions, hash: deps.hasher.hash });
   if (!plan.ok) {
@@ -57,7 +70,10 @@ export async function planShift(
     });
   }
 
-  for (const batch of stored) await deps.store.save(batch);
+  const startedAt = deps.clock.now();
+  const planned = plan.value.batches.length;
+  const parked = plan.value.parked.length;
+  await deps.store.savePlan({ id: shiftId, startedAt, planned, parked }, stored);
   await deps.journal.append({
     type: "shift",
     batch: null,
@@ -65,16 +81,12 @@ export async function planShift(
     step: "plan_shift",
     outcome: "planned",
     evidence: {
-      shiftId: options.shiftId,
-      planned: String(plan.value.batches.length),
-      parked: String(plan.value.parked.length),
-      at: deps.clock.now(),
+      shiftId,
+      planned: String(planned),
+      parked: String(parked),
+      at: startedAt,
     },
   });
 
-  return success({
-    shiftId: options.shiftId,
-    planned: plan.value.batches.length,
-    parked: plan.value.parked.length,
-  });
+  return success({ shiftId, planned, parked });
 }

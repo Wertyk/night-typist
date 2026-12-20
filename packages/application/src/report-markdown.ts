@@ -3,7 +3,8 @@ import type { ReportData, ReportLine } from "./build-report.ts";
 function evidenceSuffix(line: ReportLine): string {
   const entries = Object.entries(line.evidence).filter(([, value]) => value !== "");
   if (entries.length === 0) return "";
-  return ` (${entries.map(([key, value]) => `${key}: ${value}`).join(", ")})`;
+  const details = entries.map(([key, value]) => `${key}: ${value}`).join(", ");
+  return ` (${details})`;
 }
 
 function section(title: string, lines: readonly ReportLine[]): string[] {
@@ -21,6 +22,8 @@ export function renderReport(data: ReportData): string {
     `- Merged: ${numbers.merged}`,
     `- Parked (need a decision): ${numbers.parked}`,
     `- Attempts: ${numbers.attempts}`,
+    `- Tokens used: ${numbers.tokensUsed}`,
+    `- Shift ended: ${data.endReason ?? "not recorded"}`,
     "",
     ...section("Merged", data.merged),
     ...section("Needs a decision", data.needsDecision),

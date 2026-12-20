@@ -17,7 +17,10 @@ export { parkBatch } from "./park-batch.ts";
 export type { PlanShiftDeps, PlanShiftOptions, PlanShiftValue } from "./plan-shift.ts";
 export { planShift } from "./plan-shift.ts";
 export type {
+  Annotation,
   AttemptRecord,
+  AttemptRef,
+  BaseMoved,
   BatchStore,
   Branch,
   Clock,
@@ -30,6 +33,8 @@ export type {
   Journal,
   JournalEvent,
   LedgerEntry,
+  MergeResult,
+  Publication,
   PullRequest,
   QualityGate,
   Shift,

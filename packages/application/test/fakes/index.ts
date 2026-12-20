@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { Batch, Certificate, Issue, Survey } from "@night-typist/domain";
 import type {
   AttemptRecord,
+  AttemptRef,
   BatchStore,
   Branch,
   Clock,
@@ -16,6 +17,7 @@ import type {
   LedgerEntry,
   PullRequest,
   QualityGate,
+  Shift,
   StoredBatch,
   Surveyor,
   TypistResult,
@@ -45,7 +47,15 @@ export function makeCertificate(verdict: Certificate["verdict"], headSha: string
           ? [{ code: "logic_changed", message: "Undo logic change", line: 4, function: "f" }]
           : [{ code: "needs_human", message: "Ambiguous change", line: null, function: null }],
     functions: [{ qualname: "f", line: 4, annotated: true, witnessed: verdict === "certified" }],
-    checks: [{ name: "ast", status: "passed" }],
+    checks: [
+      "scope",
+      "syntax",
+      "same_program",
+      "comments",
+      "tests",
+      "mypy",
+      "runtime_evidence",
+    ].map((name) => ({ name, status: "passed" })),
   };
 }
 
@@ -65,28 +75,43 @@ export class FakeWorkbench implements Workbench {
   readonly commits: { worktree: string; file: string }[] = [];
   cleaned: string[] = [];
   changed = true;
-  private counter = 1;
+  readonly created: string[] = [];
+  readonly active = new Map<string, Worktree>();
+  readonly committed = new Map<string, CommitResult>();
+  readonly bases = new Map<string, string>();
 
-  async create(_baseSha: string, batch: Batch): Promise<Worktree> {
-    return { path: `/wt/${batch.batchId}` };
+  async findAttempt({ batchId, attempt }: AttemptRef) {
+    const worktree = this.active.get(`${batchId}/${attempt}`);
+    return worktree ? { worktree, commit: this.committed.get(worktree.path) ?? null } : null;
   }
-  async commit(worktree: Worktree, file: string): Promise<CommitResult> {
+  async create(baseSha: string, batch: Batch, attempt: number): Promise<Worktree> {
+    const path = `/wt/${batch.batchId}/${this.created.length + 1}`;
+    this.created.push(path);
+    this.bases.set(path, baseSha);
+    this.active.set(`${batch.batchId}/${attempt}`, { path });
+    return { path };
+  }
+  async commit(worktree: Worktree, file: string, tokensUsed: number): Promise<CommitResult> {
     this.commits.push({ worktree: worktree.path, file });
-    return { headSha: SHA(this.counter++), changed: this.changed };
-  }
-  async diffSummary(_worktree: Worktree, _file: string): Promise<string> {
-    return "diff";
+    const commit = { headSha: SHA(this.commits.length), changed: this.changed, tokensUsed };
+    if (commit.changed) this.committed.set(worktree.path, commit);
+    return commit;
   }
   async cleanup(worktree: Worktree): Promise<void> {
     this.cleaned.push(worktree.path);
+    for (const [key, active] of this.active) {
+      if (active.path === worktree.path) this.active.delete(key);
+    }
   }
 }
 
 export class FakeTypist implements CodeTypist {
-  result: TypistResult = { kind: "complete", message: "done" };
+  result: TypistResult = { kind: "complete", message: "done", tokensUsed: 15 };
+  readonly runs: string[] = [];
   stopped: string[] = [];
 
-  async run(_brief: string, _worktree: Worktree): Promise<TypistResult> {
+  async run(_brief: string, worktree: Worktree): Promise<TypistResult> {
+    this.runs.push(worktree.path);
     return this.result;
   }
   async stop(worktree: Worktree): Promise<void> {
@@ -97,8 +122,15 @@ export class FakeTypist implements CodeTypist {
 export class FakeWitness implements WitnessBench {
   verdict: Certificate["verdict"] = "certified";
 
-  async certify(_worktree: Worktree, _file: string, headSha: string): Promise<Certificate> {
-    return makeCertificate(this.verdict, headSha);
+  private readonly bases: ReadonlyMap<string, string>;
+
+  constructor(bases: ReadonlyMap<string, string>) {
+    this.bases = bases;
+  }
+  async certify(worktree: Worktree, file: string, headSha: string): Promise<Certificate> {
+    const baseSha = this.bases.get(worktree.path);
+    if (!baseSha) throw new Error("unknown worktree");
+    return { ...makeCertificate(this.verdict, headSha), file, baseSha };
   }
 }
 
@@ -115,6 +147,8 @@ export class FakeForge implements Forge {
   async push(branchName: string, headSha: string): Promise<Branch> {
     const branch: Branch = { name: branchName, headSha };
     this.branches.set(branchName, branch);
+    const pr = this.prs.get(branchName);
+    if (pr) this.prs.set(branchName, { ...pr, headSha });
     return branch;
   }
   async findPullRequest(branchName: string): Promise<PullRequest | null> {
@@ -135,13 +169,21 @@ export class FakeForge implements Forge {
     this.prs.set(branchName, pr);
     return pr;
   }
-  async merge(pullRequest: PullRequest, _headSha: string): Promise<string> {
-    const updated: PullRequest = { ...pullRequest, state: "merged" };
+  async merge(pullRequest: PullRequest, _headSha: string, baseSha: string) {
+    if (this.baseHead !== baseSha) return { state: "base_moved", baseSha: this.baseHead } as const;
+    const mergeReceipt = `merge-${pullRequest.number}`;
+    const updated: PullRequest = {
+      ...pullRequest,
+      state: "merged",
+      mergeReceipt,
+      mergedBy: "crew",
+    };
+    this.baseHead = SHA(99);
     for (const [name, pr] of this.prs) {
       if (pr.number === pullRequest.number) this.prs.set(name, updated);
     }
     this.merged.push(pullRequest.url);
-    return `merge-${pullRequest.number}`;
+    return mergeReceipt;
   }
   async headOfBaseBranch(): Promise<string> {
     return this.baseHead;
@@ -180,6 +222,15 @@ export class FakeLedger implements EffectLedger {
 
 export class FakeBatchStore implements BatchStore {
   readonly batches = new Map<string, StoredBatch>();
+  private shift: Shift | null = null;
+
+  async loadPlan(shiftId: string): Promise<Shift | null> {
+    return this.shift?.id === shiftId ? this.shift : null;
+  }
+  async savePlan(shift: Shift, batches: readonly StoredBatch[]): Promise<void> {
+    this.shift = shift;
+    for (const batch of batches) this.seed(batch);
+  }
 
   async load(batchId: string): Promise<StoredBatch | null> {
     return this.batches.get(batchId) ?? null;
@@ -222,6 +273,23 @@ export class Sha256Hasher implements Hasher {
   hash(text: string): string {
     return createHash("sha256").update(text).digest("hex");
   }
+}
+
+export function fakeCrew(survey: Survey = { sha: SHA(0), files: [] }) {
+  const workbench = new FakeWorkbench();
+  return {
+    store: new FakeBatchStore(),
+    forge: new FakeForge(),
+    ledger: new FakeLedger(),
+    journal: new FakeJournal(),
+    workbench,
+    typist: new FakeTypist(),
+    witness: new FakeWitness(workbench.bases),
+    qualityGate: new FakeQualityGate(),
+    surveyor: new FakeSurveyor(survey),
+    clock: new FixedClock("2024-01-01T00:00:00Z"),
+    hasher: new Sha256Hasher(),
+  };
 }
 
 export function plannedBatch(

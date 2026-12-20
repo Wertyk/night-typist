@@ -1,57 +1,62 @@
-import type { GateResult } from "@night-typist/domain";
-import { splitIssues } from "@night-typist/domain";
-import type { BatchStore, Journal, QualityGate, StoredBatch } from "./ports.ts";
-import type { Result } from "./result.ts";
-import { failure, success } from "./result.ts";
+import { type GateResult, splitIssues } from "@night-typist/domain";
+import { current, illegal, replay, saveStep } from "./batch-step.ts";
+import type { AttemptRef, BatchStore, Forge, Journal, QualityGate, StoredBatch } from "./ports.ts";
+import { withPullRequest } from "./pull-request.ts";
+import { failure, type Result, success } from "./result.ts";
 
 export type AwaitGateDeps = {
   readonly store: BatchStore;
+  readonly forge: Forge;
   readonly qualityGate: QualityGate;
   readonly journal: Journal;
 };
 
 export type AwaitGateValue = {
   readonly batch: StoredBatch;
-  readonly gate: GateResult;
+  readonly gate: GateResult | null;
 };
 
 export async function awaitGate(
   deps: AwaitGateDeps,
-  batchId: string,
+  ref: AttemptRef,
   timeoutMs: number,
 ): Promise<Result<AwaitGateValue>> {
-  const batch = await deps.store.load(batchId);
-  if (!batch) return failure("unknown_batch", `No batch ${batchId}`);
-  if (batch.state !== "published") {
-    return failure("illegal_transition", `AwaitGate needs a published batch, not ${batch.state}`);
+  const loaded = await current(deps.store, ref);
+  if (!loaded.ok) return loaded;
+  const { batch, attempt } = loaded.value;
+  if (attempt.gate !== undefined)
+    return replay(deps.journal, ref, "await_gate", { batch, gate: attempt.gate });
+  const { headSha } = attempt;
+  if (batch.state !== "published" || !headSha) return illegal(ref);
+  if (!batch.pullRequest)
+    return failure("missing_pull_request", `Batch ${ref.batchId} has no pull request`);
+  const pr = await deps.forge.findPullRequest(`nt/${ref.batchId}`);
+  if (pr?.number !== batch.pullRequest.number)
+    return failure("cannot_lookup", "Cannot confirm pull request");
+  if (pr.state !== "open") {
+    const updated = withPullRequest(batch, pr);
+    const saved = await saveStep(
+      deps,
+      updated,
+      { ...attempt, gate: null },
+      "await_gate",
+      updated.state,
+      { pullRequest: pr.url, headSha: pr.headSha },
+    );
+    return success({ batch: saved, gate: null });
   }
-  const attempt = batch.attempts.at(-1);
-  if (!attempt?.headSha) return failure("missing_attempt", `Batch ${batchId} has no head commit`);
-  const pullRequest = batch.pullRequest;
-  if (!pullRequest) return failure("missing_pull_request", `Batch ${batchId} has no pull request`);
-
+  if (pr.headSha !== headSha) return failure("wrong_commit", "Pull request head changed");
   const baseline = await deps.qualityGate.baselineIssues(batch.file);
-  const check = await deps.qualityGate.gate(pullRequest, attempt.headSha, timeoutMs);
-  const split = splitIssues(check.issues, baseline);
+  const check = await deps.qualityGate.gate(pr, headSha, timeoutMs);
   const gate: GateResult = {
     status: check.status,
-    headSha: attempt.headSha,
-    oldIssues: split.oldIssues,
-    newIssues: split.newIssues,
+    headSha,
+    ...splitIssues(check.issues, baseline),
   };
-
-  await deps.journal.append({
-    type: "batch",
-    batch: batchId,
-    attempt: attempt.number,
-    step: "await_gate",
-    outcome: check.status,
-    evidence: {
-      headSha: attempt.headSha,
-      pullRequest: pullRequest.url,
-      newIssues: String(gate.newIssues.length),
-    },
+  const saved = await saveStep(deps, batch, { ...attempt, gate }, "await_gate", gate.status, {
+    headSha,
+    pullRequest: pr.url,
+    newIssues: String(gate.newIssues.length),
   });
-
-  return success({ batch, gate });
+  return success({ batch: saved, gate });
 }

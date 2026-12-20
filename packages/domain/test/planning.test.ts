@@ -83,6 +83,7 @@ describe("planBatches", () => {
     expect(id(file)).not.toEqual(id({ ...file, contentHash: hash("other") }));
     expect(id(file)).not.toEqual(id({ ...file, functions: file.functions.slice(0, -1) }));
     expect(id({ ...file, path: "☃.py" })).toMatch(/^module-/);
+    expect(id({ ...file, path: "my_module + util.py" })).toMatch(/^my_module-util-/);
   });
 
   it.each([0, -1, 1.5, 6, Number.NaN, Infinity])("rejects unsafe limits: %s", (maxFunctions) => {

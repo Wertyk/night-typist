@@ -1,16 +1,17 @@
 import { effectKey, transition } from "@night-typist/domain";
+import { current, illegal, replay, saveStep } from "./batch-step.ts";
 import { onceOnly } from "./once-only.ts";
 import type {
+  AttemptRef,
   BatchStore,
-  Branch,
   EffectLedger,
   Forge,
   Journal,
-  PullRequest,
+  Publication,
   StoredBatch,
 } from "./ports.ts";
-import type { Result } from "./result.ts";
-import { failure, success } from "./result.ts";
+import { withPullRequest } from "./pull-request.ts";
+import { failure, type Result, success } from "./result.ts";
 
 export type PublishBatchDeps = {
   readonly store: BatchStore;
@@ -19,125 +20,88 @@ export type PublishBatchDeps = {
   readonly journal: Journal;
 };
 
-export type PublishBatchValue = {
+export type PublishBatchValue = Publication & {
   readonly batch: StoredBatch;
-  readonly pullRequest: PullRequest;
-  readonly branch: Branch;
-  /** True when a human had closed the pull request and the batch was parked instead. */
   readonly parked: boolean;
 };
 
-function branchName(batchId: string): string {
-  return `nt/${batchId}`;
-}
-
-function key(batchId: string, sha: string, action: "push" | "open_pr"): Result<string> {
-  const result = effectKey({ batchId, sha, action });
-  return result.ok ? success(result.value) : failure(result.error.code, result.error.message);
+function result(batch: StoredBatch, publication: Publication): PublishBatchValue {
+  return { batch, ...publication, parked: publication.pullRequest.state === "closed" };
 }
 
 export async function publishBatch(
   deps: PublishBatchDeps,
-  batchId: string,
+  ref: AttemptRef,
 ): Promise<Result<PublishBatchValue>> {
-  const batch = await deps.store.load(batchId);
-  if (!batch) return failure("unknown_batch", `No batch ${batchId}`);
-  const publishable = transition(batch.state, "published");
-  if (!publishable.ok) {
-    return failure("illegal_transition", `Publish needs a certified batch, not ${batch.state}`);
-  }
-  const attempt = batch.attempts.at(-1);
-  const certificate = attempt?.certificate;
-  const headSha = attempt?.headSha;
-
-  // Publish refuses a commit without a certified certificate for exactly that commit.
-  if (!headSha || !certificate || certificate.verdict !== "certified") {
-    return failure("not_certified", `Batch ${batchId} has no certified certificate`);
+  const loaded = await current(deps.store, ref);
+  if (!loaded.ok) return loaded;
+  const { batch, attempt } = loaded.value;
+  if (attempt.publication)
+    return replay(deps.journal, ref, "publish", result(batch, attempt.publication));
+  if (!transition(batch.state, "published").ok) return illegal(ref);
+  const { baseSha, headSha, certificate } = attempt;
+  if (!headSha || certificate?.verdict !== "certified") {
+    return failure("not_certified", `Batch ${ref.batchId} has no certified certificate`);
   }
   if (certificate.headSha !== headSha) {
     return failure("wrong_commit", "Certificate belongs to a different commit than the batch");
   }
+  const published = await publish(deps, ref.batchId, baseSha, headSha);
+  if (!published.ok) return published;
+  const publication = published.value;
+  const updated = withPullRequest(batch, publication.pullRequest);
+  const saved = await saveStep(
+    deps,
+    updated,
+    { ...attempt, publication },
+    "publish",
+    updated.state,
+    {
+      pullRequest: publication.pullRequest.url,
+      headSha: publication.pullRequest.headSha,
+      baseSha,
+      reason: updated.note ?? "",
+    },
+  );
+  return success(result(saved, publication));
+}
 
-  const baseSha = attempt.baseSha;
-  const branch = branchName(batchId);
-
-  // A pull request that a human closed is respected: park the batch, do not open another one.
-  const existing = await deps.forge.findPullRequest(branch);
-  if (existing?.state === "closed") {
-    const parked = await parkClosed(deps, batch, existing);
-    return success({
-      batch: parked,
-      pullRequest: existing,
-      branch: { name: branch, headSha },
-      parked: true,
-    });
+async function publish(
+  deps: PublishBatchDeps,
+  batchId: string,
+  baseSha: string,
+  headSha: string,
+): Promise<Result<Publication>> {
+  const name = `nt/${batchId}`;
+  const existing = await deps.forge.findPullRequest(name);
+  if (existing && existing.state !== "open") {
+    return success({ pullRequest: existing, branch: { name, headSha: existing.headSha } });
   }
-
-  const run = onceOnly(deps.ledger);
-
-  // A push is keyed by the head commit, so a second attempt pushes its own new commit.
-  const pushKey = key(batchId, headSha, "push");
+  const pushKey = effectKey({ batchId, sha: headSha, action: "push" });
   if (!pushKey.ok) return pushKey;
+  const openKey = effectKey({ batchId, sha: baseSha, action: "open_pr" });
+  if (!openKey.ok) return openKey;
+  const run = onceOnly(deps.ledger);
   const pushed = await run(pushKey.value, {
     lookup: async () => {
-      const found = await deps.forge.findBranch(branch);
-      return found && found.headSha === headSha
+      const found = await deps.forge.findBranch(name);
+      return found?.headSha === headSha
         ? { kind: "happened", receipt: found }
         : { kind: "not_happened" };
     },
-    act: async () => deps.forge.push(branch, headSha),
+    act: async () => deps.forge.push(name, headSha),
   });
   if (!pushed.ok) return pushed;
-
-  // Opening a pull request is keyed by the base commit, so a retry reuses the same pull request.
-  const openKey = key(batchId, baseSha, "open_pr");
-  if (!openKey.ok) return openKey;
-  const pr = await run(openKey.value, {
+  const opened = await run(openKey.value, {
     lookup: async () => {
-      const found = await deps.forge.findPullRequest(branch);
+      const found = await deps.forge.findPullRequest(name);
       return found ? { kind: "happened", receipt: found } : { kind: "not_happened" };
     },
-    act: async () => deps.forge.openPullRequest(branch, baseSha, headSha),
+    act: async () => deps.forge.openPullRequest(name, baseSha, headSha),
   });
-  if (!pr.ok) return pr;
-
-  const published: StoredBatch = { ...batch, state: "published", pullRequest: pr.value.receipt };
-  await deps.store.save(published);
-  await deps.journal.append({
-    type: "batch",
-    batch: batchId,
-    attempt: attempt.number,
-    step: "publish",
-    outcome: "published",
-    evidence: {
-      pullRequest: pr.value.receipt.url,
-      headSha,
-      baseSha,
-    },
-  });
-
-  return success({
-    batch: published,
-    pullRequest: pr.value.receipt,
-    branch: pushed.value.receipt,
-    parked: false,
-  });
-}
-
-async function parkClosed(
-  deps: PublishBatchDeps,
-  batch: StoredBatch,
-  pullRequest: PullRequest,
-): Promise<StoredBatch> {
-  const parked: StoredBatch = { ...batch, state: "parked", note: "pull_request_closed" };
-  await deps.store.save(parked);
-  await deps.journal.append({
-    type: "batch",
-    batch: batch.batchId,
-    attempt: batch.attempts.at(-1)?.number ?? null,
-    step: "publish",
-    outcome: "parked",
-    evidence: { pullRequest: pullRequest.url, reason: "pull_request_closed" },
-  });
-  return parked;
+  if (!opened.ok) return opened;
+  // The open receipt identifies the PR, but it may describe an earlier push.
+  const pr = opened.value.receipt;
+  const pullRequest = pr.state === "open" ? { ...pr, headSha, baseSha } : pr;
+  return success({ branch: pushed.value.receipt, pullRequest });
 }

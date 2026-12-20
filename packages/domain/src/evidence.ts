@@ -49,11 +49,20 @@ export function splitIssues(
   prIssues: readonly Issue[],
   baselineIssues: readonly Issue[],
 ): Pick<GateResult, "oldIssues" | "newIssues"> {
-  const baseline = new Set(baselineIssues.map(signature));
+  const baseline = new Map<string, number>();
+  for (const issue of baselineIssues) {
+    const key = signature(issue);
+    baseline.set(key, (baseline.get(key) ?? 0) + 1);
+  }
   const newIssues: Issue[] = [];
   const oldIssues: Issue[] = [];
   for (const issue of prIssues) {
-    (baseline.has(signature(issue)) ? oldIssues : newIssues).push(issue);
+    const key = signature(issue);
+    const remaining = baseline.get(key) ?? 0;
+    if (remaining > 0) {
+      oldIssues.push(issue);
+      baseline.set(key, remaining - 1);
+    } else newIssues.push(issue);
   }
   return { newIssues, oldIssues };
 }

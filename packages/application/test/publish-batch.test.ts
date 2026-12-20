@@ -19,6 +19,7 @@ function certified(batchId: string, headSha: string, baseSha = SHA(0)): StoredBa
     attempts: [
       {
         number: 1,
+        tokensUsed: 0,
         baseSha,
         headSha,
         certificate: makeCertificate("certified", headSha),
@@ -40,7 +41,10 @@ describe("publishBatch", () => {
     const head = SHA(1);
     store.seed(certified("mod-abc12345", head));
 
-    const result = await publishBatch({ store, forge, ledger, journal }, "mod-abc12345");
+    const result = await publishBatch(
+      { store, forge, ledger, journal },
+      { batchId: "mod-abc12345", attempt: 1 },
+    );
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
@@ -65,7 +69,10 @@ describe("publishBatch", () => {
       attempts: [{ ...rejectedAttempt, certificate: makeCertificate("rejected", head) }],
     });
 
-    const result = await publishBatch({ store, forge, ledger, journal }, "mod-abc12345");
+    const result = await publishBatch(
+      { store, forge, ledger, journal },
+      { batchId: "mod-abc12345", attempt: 1 },
+    );
     expect(result).toEqual({
       ok: false,
       error: { code: "not_certified", message: "Batch mod-abc12345 has no certified certificate" },
@@ -81,7 +88,10 @@ describe("publishBatch", () => {
     const head1 = SHA(1);
     store.seed(certified("mod-abc12345", head1));
 
-    const first = await publishBatch({ store, forge, ledger, journal }, "mod-abc12345");
+    const first = await publishBatch(
+      { store, forge, ledger, journal },
+      { batchId: "mod-abc12345", attempt: 1 },
+    );
     expect(first.ok).toBe(true);
     if (!first.ok) return;
     const firstNumber = first.value.pullRequest.number;
@@ -96,11 +106,16 @@ describe("publishBatch", () => {
       attempts: [{ ...secondAttempt, number: 2, headSha: head2 }],
     });
 
-    const second = await publishBatch({ store, forge, ledger, journal }, "mod-abc12345");
+    const second = await publishBatch(
+      { store, forge, ledger, journal },
+      { batchId: "mod-abc12345", attempt: 2 },
+    );
     expect(second.ok).toBe(true);
     if (!second.ok) return;
     expect(second.value.pullRequest.number).toBe(firstNumber);
     expect(second.value.branch.headSha).toBe(head2);
+    expect(second.value.pullRequest.headSha).toBe(head2);
+    expect((await store.load("mod-abc12345"))?.pullRequest?.headSha).toBe(head2);
     // Only one pull request was ever opened.
     expect(forge.prs.size).toBe(1);
   });
@@ -120,7 +135,10 @@ describe("publishBatch", () => {
       headSha: head,
     });
 
-    const result = await publishBatch({ store, forge, ledger, journal }, "mod-abc12345");
+    const result = await publishBatch(
+      { store, forge, ledger, journal },
+      { batchId: "mod-abc12345", attempt: 1 },
+    );
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.value.parked).toBe(true);

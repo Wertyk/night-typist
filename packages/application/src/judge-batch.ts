@@ -1,6 +1,6 @@
-import type { Decision, GateResult } from "@night-typist/domain";
-import { judge } from "@night-typist/domain";
-import type { BatchStore, Journal, StoredBatch } from "./ports.ts";
+import { type Decision, judge, retryOrHuman } from "@night-typist/domain";
+import { current, illegal, replay, saveStep } from "./batch-step.ts";
+import type { AttemptRef, BatchStore, Journal, StoredBatch } from "./ports.ts";
 import type { Result } from "./result.ts";
 import { failure, success } from "./result.ts";
 
@@ -14,37 +14,34 @@ export type JudgeBatchValue = {
   readonly decision: Decision;
 };
 
-const JUDGEABLE = new Set(["rejected", "published"]);
-
 export async function judgeBatch(
   deps: JudgeBatchDeps,
-  batchId: string,
-  gate: GateResult | null,
+  ref: AttemptRef,
 ): Promise<Result<JudgeBatchValue>> {
-  const batch = await deps.store.load(batchId);
-  if (!batch) return failure("unknown_batch", `No batch ${batchId}`);
-  if (!JUDGEABLE.has(batch.state)) {
-    return failure(
-      "illegal_transition",
-      `Judge needs a rejected or published batch, not ${batch.state}`,
-    );
-  }
-  const attempt = batch.attempts.at(-1);
-  if (!attempt?.certificate) {
-    return failure("missing_certificate", `Batch ${batchId} has no certificate`);
-  }
+  const loaded = await current(deps.store, ref);
+  if (!loaded.ok) return loaded;
+  const { batch, attempt } = loaded.value;
+  if (attempt.decision)
+    return replay(deps.journal, ref, "judge", { batch, decision: attempt.decision });
+  if (batch.state !== "rejected" && !(batch.state === "published" && attempt.gate))
+    return illegal(ref);
 
-  const decision = judge(attempt.certificate, gate, attempt.number);
-  const updated: StoredBatch = { ...batch, decision };
-  await deps.store.save(updated);
-  await deps.journal.append({
-    type: "batch",
-    batch: batchId,
-    attempt: attempt.number,
-    step: "judge",
-    outcome: decision.kind,
-    evidence: { reason: describeReason(decision) },
-  });
+  let decision: Decision;
+  if (attempt.certificate) {
+    decision = judge(attempt.certificate, attempt.gate ?? null, attempt.number);
+  } else if (batch.state === "rejected" && !attempt.headSha && attempt.reason) {
+    decision = retryOrHuman([attempt.reason], attempt.number);
+  } else {
+    return failure("missing_certificate", `Batch ${ref.batchId} has no certificate`);
+  }
+  const updated = await saveStep(
+    deps,
+    { ...batch, decision },
+    { ...attempt, decision },
+    "judge",
+    decision.kind,
+    { reason: describeReason(decision) },
+  );
 
   return success({ batch: updated, decision });
 }

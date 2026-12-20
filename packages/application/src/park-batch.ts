@@ -1,7 +1,8 @@
 import { transition } from "@night-typist/domain";
-import type { BatchStore, Journal, StoredBatch } from "./ports.ts";
+import { current, illegal, replay, saveStep } from "./batch-step.ts";
+import type { AttemptRef, BatchStore, Journal, StoredBatch } from "./ports.ts";
 import type { Result } from "./result.ts";
-import { failure, success } from "./result.ts";
+import { success } from "./result.ts";
 
 export type ParkBatchDeps = {
   readonly store: BatchStore;
@@ -14,26 +15,22 @@ export type ParkBatchValue = {
 
 export async function parkBatch(
   deps: ParkBatchDeps,
-  batchId: string,
+  ref: AttemptRef,
   reason: string,
 ): Promise<Result<ParkBatchValue>> {
-  const batch = await deps.store.load(batchId);
-  if (!batch) return failure("unknown_batch", `No batch ${batchId}`);
-  const moved = transition(batch.state, "parked");
-  if (!moved.ok) {
-    return failure("illegal_transition", `Cannot park a batch in state ${batch.state}`);
-  }
-
-  const parked: StoredBatch = { ...batch, state: "parked", note: reason };
-  await deps.store.save(parked);
-  await deps.journal.append({
-    type: "batch",
-    batch: batchId,
-    attempt: batch.attempts.at(-1)?.number ?? null,
-    step: "park",
-    outcome: "parked",
-    evidence: { reason },
-  });
+  const loaded = await current(deps.store, ref);
+  if (!loaded.ok) return loaded;
+  const { batch, attempt } = loaded.value;
+  if (attempt.parkReason !== undefined) return replay(deps.journal, ref, "park", { batch });
+  if (!transition(batch.state, "parked").ok) return illegal(ref);
+  const parked = await saveStep(
+    deps,
+    { ...batch, state: "parked", note: reason },
+    { ...attempt, parkReason: reason },
+    "park",
+    "parked",
+    { reason },
+  );
 
   return success({ batch: parked });
 }

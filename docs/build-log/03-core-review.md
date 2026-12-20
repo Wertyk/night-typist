@@ -45,4 +45,17 @@ run, and no action outside may happen twice.
    the time and the end of the shift. The report names the reason why the shift ended.
 9. `annotateBatch` calls `diffSummary` and throws the result away. Remove what is not used.
 
+## 3. What SonarQube found
+
+The gate on pull request 2 is green, with 14 open issues. Fix them all:
+
+| Rule | Where | What |
+|---|---|---|
+| S3776 | `domain/src/planning.ts:40` | cognitive complexity 16, 15 allowed |
+| S4624 | `application/src/report-markdown.ts:6` | nested template literals |
+| S6571 | `application/src/ports.ts:108` | `unknown` swallows the rest of the union |
+| S6582 | `publish-batch.ts:54` and `:84`, `judgment.ts:42` | use an optional chain |
+| S6353 | `planning.ts:67` | shorter character class; mind that `\\W` keeps the underscore |
+| S5906 | `build-report.test.ts`, `flow.test.ts`, `replay.test.ts` | `toHaveLength` instead of a length comparison |
+
 `pnpm check:all` passes, coverage of both packages stays at 95% or more. Do not commit.

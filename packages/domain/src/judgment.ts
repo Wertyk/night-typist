@@ -12,10 +12,22 @@ export function retryOrHuman(reasons: readonly string[], attempt: number): Decis
     : { kind: "human", reason: `Attempt limit reached: ${reasons.join("; ")}` };
 }
 
+const requiredChecks = [
+  "scope",
+  "syntax",
+  "same_program",
+  "comments",
+  "tests",
+  "mypy",
+  "runtime_evidence",
+];
+
 function checksPassed(certificate: Certificate) {
-  return (
-    certificate.checks.length > 0 && certificate.checks.every((check) => check.status === "passed")
-  );
+  const missing = new Set(requiredChecks);
+  for (const check of certificate.checks) {
+    if (check.status !== "passed" || !missing.delete(check.name)) return false;
+  }
+  return missing.size === 0;
 }
 
 export function mayMerge(certificate: Certificate, gate: GateResult): boolean {
@@ -39,7 +51,7 @@ export function judge(
   if (certificate.verdict === "rejected")
     return retryOrHuman(reasons.length ? reasons : ["Witness rejected the change"], attempt);
   if (!checksPassed(certificate)) return { kind: "human", reason: "Incomplete Witness checks" };
-  if (!gate || gate.headSha !== certificate.headSha)
+  if (gate?.headSha !== certificate.headSha)
     return { kind: "human", reason: "No gate for the certified commit" };
   if (gate.status === "timeout") return { kind: "human", reason: "Quality gate timed out" };
   if (gate.newIssues.length)

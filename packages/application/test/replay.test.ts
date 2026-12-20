@@ -32,9 +32,13 @@ describe("mergeBatch replay", () => {
         batchId: BATCH,
         file: FILE,
         state: "published",
+        decision: { kind: "merge" },
         attempts: [
           {
+            gate: gate(),
+            decision: { kind: "merge" },
             number: 1,
+            tokensUsed: 0,
             baseSha: SHA(0),
             headSha: SHA(1),
             certificate: makeCertificate("certified", SHA(1)),
@@ -59,7 +63,11 @@ describe("mergeBatch replay", () => {
       headSha: SHA(1),
     });
 
-    const result = await mergeBatch({ store, forge, ledger, journal }, BATCH, gate());
+    forge.baseHead = SHA(99);
+    const result = await mergeBatch(
+      { store, forge, ledger, journal },
+      { batchId: BATCH, attempt: 1 },
+    );
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.value.receipt).toBe("already merged");
@@ -97,7 +105,7 @@ describe("planShift parking", () => {
     if (!result.ok) return;
     expect(result.value.parked).toBe(1);
     const batches = await store.list();
-    expect(batches.length).toBe(1);
+    expect(batches).toHaveLength(1);
     expect(batches[0]?.state).toBe("parked");
     expect(batches[0]?.note).toBe("reads_annotations");
   });
@@ -115,6 +123,7 @@ describe("buildReport edge evidence", () => {
         attempts: [
           {
             number: 1,
+            tokensUsed: 0,
             baseSha: SHA(0),
             headSha: SHA(1),
             certificate: makeCertificate("certified", SHA(1)),
@@ -144,7 +153,8 @@ describe("renderReport", () => {
       needsDecision: [],
       wentWrong: [],
       crashesAndResumes: [],
-      numbers: { batches: 0, merged: 0, parked: 0, attempts: 0 },
+      endReason: null,
+      numbers: { batches: 0, merged: 0, parked: 0, attempts: 0, tokensUsed: 0 },
     };
     expect(renderReport(empty)).toContain("_None._");
 

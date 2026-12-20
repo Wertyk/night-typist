@@ -36,8 +36,7 @@ function owner(fn: SurveyFunction) {
   return fn.qualname.substring(0, fn.qualname.lastIndexOf("."));
 }
 
-// Keep contiguous methods together when the whole group fits in one batch.
-function chunks(file: SurveyFile, limit: number) {
+function methodGroups(file: SurveyFile) {
   const groups: SurveyFunction[][] = [];
   const untyped = file.functions.filter((fn) => !fn.annotated).sort((a, b) => a.line - b.line);
   for (const fn of untyped) {
@@ -46,9 +45,14 @@ function chunks(file: SurveyFile, limit: number) {
     if (group && first && owner(fn) && owner(first) === owner(fn)) group.push(fn);
     else groups.push([fn]);
   }
+  return groups;
+}
+
+// Keep contiguous methods together when the whole group fits in one batch.
+function chunks(file: SurveyFile, limit: number) {
   const batches: SurveyFunction[][] = [];
   let current: SurveyFunction[] = [];
-  for (const group of groups) {
+  for (const group of methodGroups(file)) {
     if (current.length + group.length > limit) current = [];
     for (const fn of group) {
       if (current.length === limit) current = [];
@@ -61,12 +65,7 @@ function chunks(file: SurveyFile, limit: number) {
 
 function moduleName(path: string) {
   const filename = path.slice(path.lastIndexOf("/") + 1);
-  return (
-    filename
-      .replace(/\.py$/, "")
-      .replace(/[^a-zA-Z0-9_]+/g, "-")
-      .replace(/^-|-$/g, "") || "module"
-  );
+  return filename.replace(/\.py$/, "").replace(/\W+/g, "-").replace(/^-|-$/g, "") || "module";
 }
 
 export function planBatches(

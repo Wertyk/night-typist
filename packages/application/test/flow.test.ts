@@ -12,20 +12,7 @@ import {
   publishBatch,
   witnessBatch,
 } from "../src/index.ts";
-import {
-  FakeBatchStore,
-  FakeForge,
-  FakeJournal,
-  FakeLedger,
-  FakeQualityGate,
-  FakeSurveyor,
-  FakeTypist,
-  FakeWitness,
-  FakeWorkbench,
-  FixedClock,
-  SHA,
-  Sha256Hasher,
-} from "./fakes/index.ts";
+import { fakeCrew, SHA } from "./fakes/index.ts";
 
 function survey(): Survey {
   return {
@@ -42,133 +29,115 @@ function survey(): Survey {
 }
 
 function deps() {
-  const store = new FakeBatchStore();
-  const forge = new FakeForge();
-  const ledger = new FakeLedger();
-  const journal = new FakeJournal();
-  const workbench = new FakeWorkbench();
-  const typist = new FakeTypist();
-  const witness = new FakeWitness();
-  const qualityGate = new FakeQualityGate();
-  return {
-    store,
-    forge,
-    ledger,
-    journal,
-    workbench,
-    typist,
-    witness,
-    qualityGate,
-    surveyor: new FakeSurveyor(survey()),
-    clock: new FixedClock("2024-01-01T00:00:00Z"),
-    hasher: new Sha256Hasher(),
-  };
+  return fakeCrew(survey());
 }
 
-async function planOneBatch(d: ReturnType<typeof deps>): Promise<string> {
+async function planOneBatch(d: ReturnType<typeof deps>) {
   const plan = await planShift(d, { shiftId: "shift-1", maxFunctions: 5 });
   expect(plan.ok).toBe(true);
   const batches = await d.store.list();
-  expect(batches.length).toBe(1);
+  expect(batches).toHaveLength(1);
   const first = batches[0];
   if (!first) throw new Error("no batch planned");
-  return first.batchId;
+  return { batchId: first.batchId, attempt: 1 };
 }
 
 describe("a full batch", () => {
   it("passes at the first attempt and merges", async () => {
     const d = deps();
-    const batchId = await planOneBatch(d);
+    const ref = await planOneBatch(d);
 
-    const claim = await claimBatch(d, batchId);
+    const claim = await claimBatch(d, ref);
     expect(claim.ok).toBe(true);
     expect(claim.ok && claim.value.attempt.number).toBe(1);
 
-    const annotated = await annotateBatch(d, batchId, "add hints");
+    const annotated = await annotateBatch(d, ref, "add hints");
     expect(annotated.ok).toBe(true);
     if (!annotated.ok || !annotated.value.worktree) return;
     expect(annotated.value.changed).toBe(true);
 
-    const witnessed = await witnessBatch(d, batchId, annotated.value.worktree);
+    const witnessed = await witnessBatch(d, ref);
     expect(witnessed.ok).toBe(true);
     expect(witnessed.ok && witnessed.value.certificate.verdict).toBe("certified");
 
-    const published = await publishBatch(d, batchId);
+    const published = await publishBatch(d, ref);
     expect(published.ok).toBe(true);
     expect(published.ok && published.value.batch.state).toBe("published");
 
-    const gated = await awaitGate(d, batchId, 1_000);
+    const gated = await awaitGate(d, ref, 1_000);
     expect(gated.ok).toBe(true);
     if (!gated.ok) return;
 
-    const judged = await judgeBatch(d, batchId, gated.value.gate);
+    const judged = await judgeBatch(d, ref);
     expect(judged.ok).toBe(true);
     expect(judged.ok && judged.value.decision.kind).toBe("merge");
 
-    const merged = await mergeBatch(d, batchId, gated.value.gate);
+    const merged = await mergeBatch(d, ref);
     expect(merged.ok).toBe(true);
     expect(merged.ok && merged.value.batch.state).toBe("merged");
 
     const report = await buildReport(d);
-    expect(report.merged.length).toBe(1);
+    expect(report.merged).toHaveLength(1);
     expect(report.numbers.merged).toBe(1);
   });
 
   it("needs feedback and then passes on the second attempt", async () => {
     const d = deps();
     d.witness.verdict = "rejected";
-    const batchId = await planOneBatch(d);
+    const ref = await planOneBatch(d);
 
-    await claimBatch(d, batchId);
-    const firstAnnotate = await annotateBatch(d, batchId, "add hints");
+    await claimBatch(d, ref);
+    const firstAnnotate = await annotateBatch(d, ref, "add hints");
     if (!firstAnnotate.ok || !firstAnnotate.value.worktree) return;
-    const firstWitness = await witnessBatch(d, batchId, firstAnnotate.value.worktree);
+    const firstWitness = await witnessBatch(d, ref);
     expect(firstWitness.ok && firstWitness.value.certificate.verdict).toBe("rejected");
 
-    const judged = await judgeBatch(d, batchId, null);
+    const judged = await judgeBatch(d, ref);
     expect(judged.ok && judged.value.decision.kind).toBe("retry");
 
     // The retry re-claims the same batch as a new attempt and passes this time.
     d.witness.verdict = "certified";
-    const reclaim = await claimBatch(d, batchId);
+    const retry = { ...ref, attempt: 2 };
+    const reclaim = await claimBatch(d, retry);
     expect(reclaim.ok && reclaim.value.attempt.number).toBe(2);
 
-    const secondAnnotate = await annotateBatch(d, batchId, "fix the hint");
+    const secondAnnotate = await annotateBatch(d, retry, "fix the hint");
     expect(secondAnnotate.ok && secondAnnotate.value.changed).toBe(true);
     if (!secondAnnotate.ok || !secondAnnotate.value.worktree) return;
-    const secondWitness = await witnessBatch(d, batchId, secondAnnotate.value.worktree);
+    const secondWitness = await witnessBatch(d, retry);
     expect(secondWitness.ok && secondWitness.value.certificate.verdict).toBe("certified");
 
-    const published = await publishBatch(d, batchId);
+    const published = await publishBatch(d, retry);
     expect(published.ok && published.value.batch.state).toBe("published");
 
-    const gated = await awaitGate(d, batchId, 1_000);
-    if (!gated.ok) return;
-    const merged = await mergeBatch(d, batchId, gated.value.gate);
+    const gated = await awaitGate(d, retry, 1_000);
+    expect(gated.ok).toBe(true);
+    expect(await judgeBatch(d, retry)).toMatchObject({ value: { decision: { kind: "merge" } } });
+    const merged = await mergeBatch(d, retry);
     expect(merged.ok && merged.value.batch.state).toBe("merged");
   });
 
   it("ends with a human when the witness needs one", async () => {
     const d = deps();
     d.witness.verdict = "needs_human";
-    const batchId = await planOneBatch(d);
+    const ref = await planOneBatch(d);
 
-    await claimBatch(d, batchId);
-    const annotated = await annotateBatch(d, batchId, "add hints");
+    await claimBatch(d, ref);
+    const annotated = await annotateBatch(d, ref, "add hints");
     if (!annotated.ok || !annotated.value.worktree) return;
-    const witnessed = await witnessBatch(d, batchId, annotated.value.worktree);
+    const witnessed = await witnessBatch(d, ref);
     expect(witnessed.ok && witnessed.value.certificate.verdict).toBe("needs_human");
 
-    const judged = await judgeBatch(d, batchId, null);
+    const judged = await judgeBatch(d, ref);
     expect(judged.ok && judged.value.decision.kind).toBe("human");
     const reason =
       judged.ok && judged.value.decision.kind === "human" ? judged.value.decision.reason : "";
 
-    const parked = await parkBatch(d, batchId, reason);
+    const parked = await parkBatch(d, ref, reason);
     expect(parked.ok && parked.value.batch.state).toBe("parked");
 
     const report = await buildReport(d);
-    expect(report.needsDecision.length).toBe(1);
-    expect(report.merged.length).toBe(0);
+    expect(report.needsDecision).toHaveLength(1);
+    expect(report.merged).toHaveLength(0);
   });
 });

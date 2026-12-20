@@ -19,6 +19,7 @@ function batch(
         ? [
             {
               number: 1,
+              tokensUsed: 0,
               baseSha: SHA(0),
               headSha: head,
               certificate: null,
@@ -29,6 +30,7 @@ function batch(
           ? [
               {
                 number: 1,
+                tokensUsed: 45,
                 baseSha: SHA(0),
                 headSha: head,
                 certificate: makeCertificate("certified", head),
@@ -59,7 +61,13 @@ describe("buildReport", () => {
     const journal = new FakeJournal();
     const report = await buildReport({ store, journal });
 
-    expect(report.numbers).toEqual({ batches: 1, merged: 1, parked: 0, attempts: 1 });
+    expect(report.numbers).toEqual({
+      batches: 1,
+      merged: 1,
+      parked: 0,
+      attempts: 1,
+      tokensUsed: 45,
+    });
     expect(report.merged[0]?.evidence).toMatchObject({
       pullRequest: "https://forge.example/pr/1",
       commit: SHA(1),
@@ -76,8 +84,8 @@ describe("buildReport", () => {
 
     expect(report.merged).toEqual([]);
     expect(report.numbers.merged).toBe(0);
-    expect(report.wentWrong.length).toBe(1);
-    expect(report.needsDecision.length).toBe(1);
+    expect(report.wentWrong).toHaveLength(1);
+    expect(report.needsDecision).toHaveLength(1);
   });
 
   it("collects resume markers for the crashes and resumes section", async () => {
@@ -97,8 +105,27 @@ describe("buildReport", () => {
     ]);
   });
 
+  it.each(["token_budget", "shift_end", "completed"])(
+    "reports the recorded end reason %s",
+    async (reason) => {
+      const journal = new FakeJournal();
+      await journal.append({
+        type: "shift",
+        step: "end_shift",
+        outcome: reason,
+        batch: null,
+        attempt: null,
+        evidence: {},
+      });
+      const report = await buildReport({ store: new FakeBatchStore(), journal });
+      expect(report.endReason).toBe(reason);
+      expect(renderReport(report)).toContain(`Shift ended: ${reason}`);
+    },
+  );
+
   it("renders the data to Markdown without inventing evidence", () => {
     const markdown = renderReport({
+      endReason: null,
       merged: [
         {
           text: "Merged lib/a.py",
@@ -112,7 +139,7 @@ describe("buildReport", () => {
       needsDecision: [],
       wentWrong: [],
       crashesAndResumes: [],
-      numbers: { batches: 1, merged: 1, parked: 0, attempts: 1 },
+      numbers: { batches: 1, merged: 1, parked: 0, attempts: 1, tokensUsed: 45 },
     });
     expect(markdown).toContain("# Night shift report");
     expect(markdown).toContain("- Merged: 1");

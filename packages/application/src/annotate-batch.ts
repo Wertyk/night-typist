@@ -1,7 +1,16 @@
-import type { Batch } from "@night-typist/domain";
-import type { BatchStore, CodeTypist, Journal, StoredBatch, Workbench, Worktree } from "./ports.ts";
-import type { Result } from "./result.ts";
-import { failure, success } from "./result.ts";
+import { current, illegal, replay, saveStep } from "./batch-step.ts";
+import type {
+  Annotation,
+  AttemptRecord,
+  AttemptRef,
+  BatchStore,
+  CodeTypist,
+  Journal,
+  StoredBatch,
+  Workbench,
+  Worktree,
+} from "./ports.ts";
+import { type Result, success } from "./result.ts";
 
 export type AnnotateBatchDeps = {
   readonly store: BatchStore;
@@ -10,77 +19,112 @@ export type AnnotateBatchDeps = {
   readonly journal: Journal;
 };
 
-export type AnnotateBatchValue = {
+export type AnnotateBatchValue = Annotation & {
   readonly batch: StoredBatch;
-  /** Present when the file changed and the Witness must now decide. */
   readonly worktree: Worktree | null;
   readonly headSha: string | null;
   readonly changed: boolean;
+  readonly tokensUsed: number;
 };
 
+function result(
+  batch: StoredBatch,
+  attempt: AttemptRecord,
+  annotation: Annotation,
+): AnnotateBatchValue {
+  const value = { batch, headSha: attempt.headSha, tokensUsed: attempt.tokensUsed };
+  return annotation.kind === "annotated"
+    ? { ...value, ...annotation, changed: true }
+    : { ...value, ...annotation, worktree: null, changed: false };
+}
+
+/** After a pause, pass the returned nextRun as run. A lost checkpoint replays the pause instead. */
 export async function annotateBatch(
   deps: AnnotateBatchDeps,
-  batchId: string,
+  ref: AttemptRef & { readonly run?: number },
   brief: string,
 ): Promise<Result<AnnotateBatchValue>> {
-  const batch = await deps.store.load(batchId);
-  if (!batch) return failure("unknown_batch", `No batch ${batchId}`);
-  if (batch.state !== "claimed") {
-    return failure("illegal_transition", `Annotate needs a claimed batch, not ${batch.state}`);
+  const loaded = await current(deps.store, ref);
+  if (!loaded.ok) return loaded;
+  const { batch, attempt } = loaded.value;
+  const { annotation } = attempt;
+  const run = ref.run ?? 1;
+  const nextRun = annotation?.kind === "unavailable" ? annotation.nextRun : 1;
+  if (annotation && (annotation.kind !== "unavailable" || run === nextRun - 1)) {
+    return replay(deps.journal, ref, "annotate", result(batch, attempt, annotation));
   }
-  const attempt = batch.attempts.at(-1);
-  if (!attempt) return failure("missing_attempt", `Batch ${batchId} has no attempt`);
+  if (batch.state !== "claimed" || run !== nextRun) return illegal(ref);
 
-  const asBatch: Batch = { batchId: batch.batchId, file: batch.file, functions: batch.functions };
-  const worktree = await deps.workbench.create(attempt.baseSha, asBatch);
+  const updated = await typeFile(deps, batch, attempt, brief, run);
+  const state = updated.annotation.kind === "unavailable" ? "claimed" : updated.annotation.kind;
+  const saved = await saveStep(
+    deps,
+    { ...batch, state },
+    updated,
+    "annotate",
+    updated.annotation.kind,
+    updated.headSha ? { headSha: updated.headSha } : {},
+  );
+  return success(result(saved, updated, updated.annotation));
+}
 
-  const typed = await deps.typist.run(brief, worktree);
-  if (typed.kind === "incomplete") await deps.typist.stop(worktree);
-
-  const commit = await deps.workbench.commit(worktree, batch.file);
-  let outcome: "annotated" | "rejected";
-  let updated: StoredBatch;
-  let headSha: string | null = null;
-  let keepWorktree: Worktree | null = null;
-
-  if (commit.changed) {
-    await deps.workbench.diffSummary(worktree, batch.file);
-    outcome = "annotated";
-    headSha = commit.headSha;
-    keepWorktree = worktree;
-    updated = {
-      ...batch,
-      state: "annotated",
-      attempts: batch.attempts
-        .slice(0, -1)
-        .concat([{ ...attempt, headSha: commit.headSha, reason: null }]),
+async function typeFile(
+  deps: AnnotateBatchDeps,
+  batch: StoredBatch,
+  attempt: AttemptRecord,
+  brief: string,
+  run: number,
+): Promise<AttemptRecord & { readonly annotation: Annotation }> {
+  const { workbench, typist } = deps;
+  const { batchId, file, functions } = batch;
+  const previous = await workbench.findAttempt({ batchId, attempt: attempt.number });
+  if (previous?.commit) {
+    return {
+      ...attempt,
+      annotation: { kind: "annotated", worktree: previous.worktree },
+      headSha: previous.commit.headSha,
+      tokensUsed: previous.commit.tokensUsed,
     };
-  } else {
-    // Nothing changed: a failed attempt regardless of the Typist's own status.
-    outcome = "rejected";
-    const reason = typed.message || "Typist changed nothing";
-    updated = {
-      ...batch,
-      state: "rejected",
-      attempts: batch.attempts.slice(0, -1).concat([{ ...attempt, reason }]),
+  }
+  if (previous) {
+    await typist.stop(previous.worktree);
+    await workbench.cleanup(previous.worktree);
+  }
+  const worktree = await workbench.create(
+    attempt.baseSha,
+    { batchId, file, functions },
+    attempt.number,
+  );
+  const typed = await typist.run(brief, worktree);
+  const tokensUsed = attempt.tokensUsed + typed.tokensUsed;
+  if (typed.kind !== "complete") await typist.stop(worktree);
+  if (typed.kind === "unavailable") {
+    await workbench.cleanup(worktree);
+    const annotation: Annotation = { kind: "unavailable", nextRun: run + 1 };
+    return {
+      ...attempt,
+      tokensUsed,
+      annotation:
+        typed.retryAfterMs === undefined
+          ? annotation
+          : { ...annotation, retryAfterMs: typed.retryAfterMs },
     };
-    await deps.workbench.cleanup(worktree);
   }
 
-  await deps.store.save(updated);
-  await deps.journal.append({
-    type: "batch",
-    batch: batchId,
-    attempt: attempt.number,
-    step: "annotate",
-    outcome,
-    evidence: headSha ? { headSha } : {},
-  });
-
-  return success({
-    batch: updated,
-    worktree: keepWorktree,
-    headSha,
-    changed: outcome === "annotated",
-  });
+  // Only the file change, not the Typist's status, is evidence of success.
+  const commit = await workbench.commit(worktree, file, tokensUsed);
+  if (commit.changed)
+    return {
+      ...attempt,
+      tokensUsed,
+      headSha: commit.headSha,
+      annotation: { kind: "annotated", worktree },
+    };
+  await workbench.cleanup(worktree);
+  return {
+    ...attempt,
+    tokensUsed,
+    reason: typed.message || "Typist changed nothing",
+    annotation: { kind: "rejected" },
+  };
 }

@@ -12,41 +12,13 @@ import {
   publishBatch,
   witnessBatch,
 } from "../src/index.ts";
-import {
-  FakeBatchStore,
-  FakeForge,
-  FakeJournal,
-  FakeLedger,
-  FakeQualityGate,
-  FakeSurveyor,
-  FakeTypist,
-  FakeWitness,
-  FakeWorkbench,
-  FixedClock,
-  makeCertificate,
-  plannedBatch,
-  SHA,
-  Sha256Hasher,
-} from "./fakes/index.ts";
+import { fakeCrew as deps, makeCertificate, plannedBatch, SHA } from "./fakes/index.ts";
 
 const BATCH = "mod-abc12345";
 const FILE = "lib/thing.py";
 
-function deps() {
-  return {
-    store: new FakeBatchStore(),
-    forge: new FakeForge(),
-    ledger: new FakeLedger(),
-    journal: new FakeJournal(),
-    workbench: new FakeWorkbench(),
-    typist: new FakeTypist(),
-    witness: new FakeWitness(),
-    qualityGate: new FakeQualityGate(),
-    surveyor: new FakeSurveyor({ sha: SHA(0), files: [] }),
-    clock: new FixedClock("2024-01-01T00:00:00Z"),
-    hasher: new Sha256Hasher(),
-  };
-}
+const ref = { batchId: BATCH, attempt: 1 };
+const unknown = { batchId: "nope", attempt: 1 };
 
 function publishedBatch(overrides: Partial<StoredBatch> = {}): StoredBatch {
   const head = SHA(1);
@@ -57,6 +29,7 @@ function publishedBatch(overrides: Partial<StoredBatch> = {}): StoredBatch {
     attempts: [
       {
         number: 1,
+        tokensUsed: 0,
         baseSha: SHA(0),
         headSha: head,
         certificate: makeCertificate("certified", head),
@@ -77,12 +50,12 @@ function publishedBatch(overrides: Partial<StoredBatch> = {}): StoredBatch {
 describe("use case guardrails", () => {
   it("claimBatch rejects an unknown batch and an unclaimable state", async () => {
     const d = deps();
-    expect(await claimBatch(d, "nope")).toMatchObject({
+    expect(await claimBatch(d, unknown)).toMatchObject({
       ok: false,
       error: { code: "unknown_batch" },
     });
     d.store.seed(plannedBatch({ batchId: BATCH, file: FILE, state: "claimed" }));
-    expect(await claimBatch(d, BATCH)).toMatchObject({
+    expect(await claimBatch(d, ref)).toMatchObject({
       ok: false,
       error: { code: "illegal_transition" },
     });
@@ -91,16 +64,25 @@ describe("use case guardrails", () => {
   it("annotateBatch reports a no-change Typist run as a rejected attempt", async () => {
     const d = deps();
     d.workbench.changed = false;
-    d.typist.result = { kind: "incomplete", message: "did my best" };
+    d.typist.result = { kind: "incomplete", message: "did my best", tokensUsed: 30 };
     d.store.seed(
       plannedBatch({
         batchId: BATCH,
         file: FILE,
         state: "claimed",
-        attempts: [{ number: 1, baseSha: SHA(0), headSha: null, certificate: null, reason: null }],
+        attempts: [
+          {
+            number: 1,
+            tokensUsed: 0,
+            baseSha: SHA(0),
+            headSha: null,
+            certificate: null,
+            reason: null,
+          },
+        ],
       }),
     );
-    const result = await annotateBatch(d, BATCH, "add hints");
+    const result = await annotateBatch(d, ref, "add hints");
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.value.changed).toBe(false);
@@ -112,25 +94,25 @@ describe("use case guardrails", () => {
   it("annotateBatch rejects a non-claimed batch and a missing attempt", async () => {
     const d = deps();
     d.store.seed(plannedBatch({ batchId: BATCH, file: FILE, state: "annotated" }));
-    expect(await annotateBatch(d, BATCH, "add hints")).toMatchObject({
+    expect(await annotateBatch(d, ref, "add hints")).toMatchObject({
       ok: false,
       error: { code: "illegal_transition" },
     });
     d.store.seed(plannedBatch({ batchId: BATCH, file: FILE, state: "claimed" }));
-    expect(await annotateBatch(d, BATCH, "add hints")).toMatchObject({
+    expect(await annotateBatch(d, ref, "add hints")).toMatchObject({
       ok: false,
-      error: { code: "missing_attempt" },
+      error: { code: "illegal_transition" },
     });
   });
 
   it("witnessBatch requires an annotated batch with a head commit", async () => {
     const d = deps();
-    expect(await witnessBatch(d, "nope", { path: "/wt" })).toMatchObject({
+    expect(await witnessBatch(d, unknown)).toMatchObject({
       ok: false,
       error: { code: "unknown_batch" },
     });
     d.store.seed(plannedBatch({ batchId: BATCH, file: FILE, state: "certified" }));
-    expect(await witnessBatch(d, BATCH, { path: "/wt" })).toMatchObject({
+    expect(await witnessBatch(d, ref)).toMatchObject({
       ok: false,
       error: { code: "illegal_transition" },
     });
@@ -139,12 +121,21 @@ describe("use case guardrails", () => {
         batchId: BATCH,
         file: FILE,
         state: "annotated",
-        attempts: [{ number: 1, baseSha: SHA(0), headSha: null, certificate: null, reason: null }],
+        attempts: [
+          {
+            number: 1,
+            tokensUsed: 0,
+            baseSha: SHA(0),
+            headSha: null,
+            certificate: null,
+            reason: null,
+          },
+        ],
       }),
     );
-    expect(await witnessBatch(d, BATCH, { path: "/wt" })).toMatchObject({
+    expect(await witnessBatch(d, ref)).toMatchObject({
       ok: false,
-      error: { code: "missing_attempt" },
+      error: { code: "illegal_transition" },
     });
   });
 
@@ -159,6 +150,7 @@ describe("use case guardrails", () => {
         attempts: [
           {
             number: 1,
+            tokensUsed: 0,
             baseSha: SHA(0),
             headSha: SHA(2),
             certificate: makeCertificate("certified", head),
@@ -167,7 +159,7 @@ describe("use case guardrails", () => {
         ],
       }),
     );
-    expect(await publishBatch(d, BATCH)).toMatchObject({
+    expect(await publishBatch(d, ref)).toMatchObject({
       ok: false,
       error: { code: "wrong_commit" },
     });
@@ -175,19 +167,19 @@ describe("use case guardrails", () => {
 
   it("awaitGate guards its inputs", async () => {
     const d = deps();
-    expect(await awaitGate(d, "nope", 1)).toMatchObject({
+    expect(await awaitGate(d, unknown, 1)).toMatchObject({
       ok: false,
       error: { code: "unknown_batch" },
     });
     d.store.seed(plannedBatch({ batchId: BATCH, file: FILE, state: "certified" }));
-    expect(await awaitGate(d, BATCH, 1)).toMatchObject({
+    expect(await awaitGate(d, ref, 1)).toMatchObject({
       ok: false,
       error: { code: "illegal_transition" },
     });
     d.store.seed(plannedBatch({ batchId: BATCH, file: FILE, state: "published", attempts: [] }));
-    expect(await awaitGate(d, BATCH, 1)).toMatchObject({
+    expect(await awaitGate(d, ref, 1)).toMatchObject({
       ok: false,
-      error: { code: "missing_attempt" },
+      error: { code: "illegal_transition" },
     });
   });
 
@@ -199,11 +191,18 @@ describe("use case guardrails", () => {
         file: FILE,
         state: "published",
         attempts: [
-          { number: 1, baseSha: SHA(0), headSha: SHA(1), certificate: null, reason: null },
+          {
+            number: 1,
+            tokensUsed: 0,
+            baseSha: SHA(0),
+            headSha: SHA(1),
+            certificate: null,
+            reason: null,
+          },
         ],
       }),
     );
-    expect(await awaitGate(d, BATCH, 1)).toMatchObject({
+    expect(await awaitGate(d, ref, 1)).toMatchObject({
       ok: false,
       error: { code: "missing_pull_request" },
     });
@@ -211,48 +210,56 @@ describe("use case guardrails", () => {
 
   it("judgeBatch guards its inputs and needs a certificate", async () => {
     const d = deps();
-    expect(await judgeBatch(d, "nope", null)).toMatchObject({
+    expect(await judgeBatch(d, unknown)).toMatchObject({
       ok: false,
       error: { code: "unknown_batch" },
     });
     d.store.seed(plannedBatch({ batchId: BATCH, file: FILE, state: "certified" }));
-    expect(await judgeBatch(d, BATCH, null)).toMatchObject({
+    expect(await judgeBatch(d, ref)).toMatchObject({
       ok: false,
       error: { code: "illegal_transition" },
     });
     d.store.seed(plannedBatch({ batchId: BATCH, file: FILE, state: "rejected", attempts: [] }));
-    expect(await judgeBatch(d, BATCH, null)).toMatchObject({
+    expect(await judgeBatch(d, ref)).toMatchObject({
       ok: false,
-      error: { code: "missing_certificate" },
+      error: { code: "illegal_transition" },
     });
   });
 
   it("mergeBatch refuses to merge unsafe evidence and guards its inputs", async () => {
     const d = deps();
-    expect(await mergeBatch(d, "nope", passedGate())).toMatchObject({
+    expect(await mergeBatch(d, unknown)).toMatchObject({
       ok: false,
       error: { code: "unknown_batch" },
     });
     d.store.seed(plannedBatch({ batchId: BATCH, file: FILE, state: "certified" }));
-    expect(await mergeBatch(d, BATCH, passedGate())).toMatchObject({
+    expect(await mergeBatch(d, ref)).toMatchObject({
       ok: false,
       error: { code: "illegal_transition" },
     });
     d.store.seed(plannedBatch({ batchId: BATCH, file: FILE, state: "published", attempts: [] }));
-    expect(await mergeBatch(d, BATCH, passedGate())).toMatchObject({
+    expect(await mergeBatch(d, ref)).toMatchObject({
       ok: false,
-      error: { code: "missing_evidence" },
+      error: { code: "illegal_transition" },
     });
 
     const head = SHA(1);
-    d.store.seed(publishedBatch());
+    const batch = publishedBatch();
+    const attempt = batch.attempts[0];
+    if (!attempt) throw new Error("missing attempt");
     const gateWithNewIssue: GateResult = {
       status: "passed",
       headSha: head,
       oldIssues: [],
       newIssues: [{ rule: "types", file: FILE, message: "Fix this hint" }],
     };
-    expect(await mergeBatch(d, BATCH, gateWithNewIssue)).toMatchObject({
+    const decision = { kind: "merge" } as const;
+    d.store.seed({
+      ...batch,
+      decision,
+      attempts: [{ ...attempt, gate: gateWithNewIssue, decision }],
+    });
+    expect(await mergeBatch(d, ref)).toMatchObject({
       ok: false,
       error: { code: "not_mergeable" },
     });
@@ -260,12 +267,12 @@ describe("use case guardrails", () => {
 
   it("parkBatch guards its inputs", async () => {
     const d = deps();
-    expect(await parkBatch(d, "nope", "reason")).toMatchObject({
+    expect(await parkBatch(d, unknown, "reason")).toMatchObject({
       ok: false,
       error: { code: "unknown_batch" },
     });
     d.store.seed(plannedBatch({ batchId: BATCH, file: FILE, state: "merged" }));
-    expect(await parkBatch(d, BATCH, "reason")).toMatchObject({
+    expect(await parkBatch(d, ref, "reason")).toMatchObject({
       ok: false,
       error: { code: "illegal_transition" },
     });
@@ -283,7 +290,3 @@ describe("use case guardrails", () => {
     });
   });
 });
-
-function passedGate(): GateResult {
-  return { status: "passed", headSha: SHA(1), oldIssues: [], newIssues: [] };
-}
