@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark"><title>7 functions got type hints in 3 merged pull requests. 3 things need you. · Night Typist</title><style>
+:root { color-scheme:light dark; --paper:#fcfaf4; --ink:#192d31; --muted:#526368; --link:#006759; --rule:#cccfc2; --accent:#9d4514 }
+@media (prefers-color-scheme: dark) {
+  :root { --paper:#122022; --ink:#f4efe4; --muted:#b1c1c0; --link:#86dac2; --rule:#435352; --accent:#ffb987 }
+}
+* { box-sizing:border-box }
+body { margin:0; color:var(--ink); background:var(--paper); font:16px/1.48 system-ui,sans-serif; font-variant-numeric:tabular-nums; overflow-wrap:anywhere }
+main { max-width:66rem; margin:auto; padding:3rem 2rem }
+header { border-top:4px solid; padding:.7rem 0 1.5rem }
+header > div { display:flex; justify-content:space-between; color:var(--accent); text-transform:uppercase; font: bold .82em/1.3 ui-monospace,monospace; letter-spacing:.12em }
+header span { color:var(--muted) }
+h1,h2 { font-family:Georgia,serif; text-wrap:balance }
+h1 { font-size:2.6rem; line-height:1.07; letter-spacing:-.03em; margin:.6em 0 .4em; max-width:36ch }
+@supports (font-size:clamp(2rem,4.2vw,3rem)) { h1 { font-size:clamp(2rem,4.2vw,3rem) } }
+h2 { font-size:1.3em; line-height:1.2; margin:0; color:var(--accent) }
+p { margin:0 } p+p { margin-top:.5em }
+header p:not(.note),section:has(table) p,footer { color:var(--muted); font-size:.88em }
+.note { border-left:3px solid var(--accent); margin:1.5em 0 0; padding-left:1em; font:1.16em/1.45 Georgia,serif }
+.note small { display:inline-block; margin-left:.5em; color:var(--muted); font: .73em system-ui,sans-serif }
+section { border-top:1px solid var(--rule); padding:1.15em 0; display:grid; grid-template-columns:22% minmax(0,1fr); gap:1.25em }
+footer { border-top:3px double var(--rule); padding-top:1em }
+a { color:var(--link); text-underline-offset:.18em; text-decoration-thickness:1px }
+a:hover { text-decoration-thickness:2px }
+code { font: .9em ui-monospace,monospace }
+figure { margin:1.3em 0 -.5em; border-top:1px solid var(--rule) }
+figcaption { display:flex; align-items:baseline; flex-wrap:wrap; gap:.3em; justify-content:space-between; font-size:.82em; margin:.8em 0 1em }
+figcaption a { font-weight:600 }
+.strip { overflow-x:auto }
+svg { display:block; width:100%; min-width:40rem; font:15px ui-monospace,monospace; text-anchor:middle; fill:var(--muted) }
+.hour,.rail,.span { stroke:var(--rule); fill:none }
+.hour { stroke-dasharray:3 3 }
+.rail { stroke-width:5 }
+.span { stroke:var(--muted) }
+.merged { stroke:var(--link); stroke-width:1.8 }
+.waiting,.restart { fill:var(--accent) }
+.crash,.outage { fill:none; stroke:var(--accent); stroke-width:3 }
+table { border-collapse:collapse; width:100%; text-align:right; margin-top:.7em; font-size:.94em }
+th,td { padding:.28em .45em; border-bottom:1px solid var(--rule) }
+th { font-weight:600; color:var(--muted) }
+th:first-child,td:first-child { text-align:left; padding-left:0 }
+@media screen and (max-width:740px) {
+  main { padding:1.3em 1em }
+  section { display:block } h2 { margin-bottom:.45em }
+  table { font-size:clamp(11px,3vw,15px) } th,td { padding:.35em .16em }
+}
+@page { size: A4; margin:10mm 11mm }
+@media print {
+  :root { color-scheme:light; --paper:white; --ink:black; --muted:#333; --rule:#999; --accent:#64310c; --link:#174f49 }
+  body { font-size:9.25pt; line-height:1.22 }
+  main { padding:0; max-width:none }
+  header { padding:.4em 0 .55em }
+  h1 { font-size:20pt; max-width:none; margin:.28em 0 }
+  h2 { font-size:1.15em }
+  .note { font-size:1.09em; line-height:1.25; margin-top:.6em }
+  figure { margin:.6em 0 0 }
+  figcaption { margin:.4em 0 }
+  svg { min-width:0; font-size:16px }
+  .strip { overflow:visible }
+  section { padding:.5em 0; gap:.9em; grid-template-columns:17% minmax(0,1fr) }
+  footer { padding-top:.45em }
+  p+p { margin-top:.25em }
+  th,td { padding:.2em .35em }
+}</style></head>
+<body><main><header><div>Night Typist <span>Morning report</span></div><h1>7 functions got type hints in 3 merged pull requests. 3 things need you.</h1><p>11:12 to 11:24 Europe/Moscow · 12 min elapsed · Longest stretch alone: 5 min · Stopped 3 times · <a href="events.jsonl">Work limit reached</a></p><figure><figcaption><a href="ledger.md#night-at-a-glance">Night at a glance</a><span>│ Merged　◆ Waiting　▶ Restart</span></figcaption><div class="strip"><svg viewBox="0 0 980 109" fill="#748585" font-size="15" font-family="monospace" role="img" aria-labelledby="strip-title"><title id="strip-title">Timed pull requests: 3 merged, 1 waiting, 3 restarts. See the ledger for each time.</title><line class="hour" stroke="#899797" stroke-dasharray="3 3" x1="34" x2="34" y1="23" y2="73"/><text text-anchor="middle" x="34" y="15">11:12</text><line class="hour" stroke="#899797" stroke-dasharray="3 3" x1="946" x2="946" y1="23" y2="73"/><text text-anchor="middle" x="946" y="15">11:24</text><path class="rail" stroke="#9aa8a6" stroke-width="4" d="M34 50H946"/><path class="waiting" fill="#c76a30" d="M157.28 23l7 7 -7 7 -7 -7Z"><title>11:14 · boltons #28 waiting</title></path><line class="merged" stroke="#338878" stroke-width="1.7" x1="452.88" x2="452.88" y1="37" y2="63"><title>11:18 · boltons #42 merged</title></line><line class="merged" stroke="#338878" stroke-width="1.7" x1="600.9" x2="600.9" y1="37" y2="63"><title>11:20 · boltons #43 merged</title></line><line class="merged" stroke="#338878" stroke-width="1.7" x1="905.82" x2="905.82" y1="37" y2="63"><title>11:24 · boltons #44 merged</title></line><path class="restart" fill="#c76a30" transform="translate(190.14 68)" d="M-4 -6L6 0-4 6Z"><title>Restart 11:14</title></path><path class="restart" fill="#c76a30" transform="translate(650.6 68)" d="M-4 -6L6 0-4 6Z"><title>Restart 11:20</title></path><path class="restart" fill="#c76a30" transform="translate(883.68 68)" d="M-4 -6L6 0-4 6Z"><title>Restart 11:23</title></path><path class="span" fill="none" stroke="#899797" d="M34 78V82H946V78"/><text text-anchor="middle" x="490" y="99">boltons</text></svg></div></figure><p class="note">In <code>boltons/debugutils.py</code> (#42), <code>pdb_on_signal</code> was merged without tests calling it. Only whether the hint describes the values correctly is open. Add a test that reaches <code>pdb_on_signal</code> and compares the actual values with the hint. That confirms the merged hint before anyone relies on it. <small>Written by the Reporter</small></p></header>
+<section><h2>Needs you</h2><div><p><strong>1 function was already too complex for SonarQube.</strong> Accept the old issues and merge, or simplify the code first. <code>wrap_trace</code> (<a href="https://sonarcloud.io/dashboard?id=Wertyk_boltons&amp;pullRequest=28">complexity 66</a>, <a href="https://github.com/Wertyk/boltons/pull/28">#28</a>, no new hint)</p><p><strong>This code reads annotations at run time.</strong> Review the effect by hand or leave it unchanged. <a href="ledger.md">boltons/funcutils.py</a> · <a href="ledger.md">boltons/namedutils.py</a></p></div></section>
+<section><h2>What went wrong</h2><div><p><code>wrap_trace</code> was already too complex for SonarQube. It stopped <a href="https://github.com/Wertyk/boltons/pull/28">#28</a> with a <a href="https://sonarcloud.io/dashboard?id=Wertyk_boltons&amp;pullRequest=28">complexity score of 66</a>.</p><p>1 version rejected by the checks; 1 min on versions sent back; stopped and started again 3 times (39 s recorded downtime); 1 failed SonarQube check. Hints left out: 2 without a reason given. <a href="ledger.md">Details</a></p></div></section>
+<section><h2>Catch of the night</h2><div><p>mypy found a new type error in <code>trace_print_hook</code> (<code>boltons/debugutils.py</code>). The Witness refused it; the second try was clean and was merged. <a href="certificates/e2da9e6b856fdf2cf23b7e6fc02eb620c6f91818.json">Witness</a> · <a href="https://github.com/Wertyk/boltons/pull/42">#42</a></p></div></section>
+<section><h2>How far to trust this</h2><div><p>Only annotations changed: proven for all 3 merged pull requests (<a href="certificates/b192004864604dd9dd7778d4e408e8e2a8f7656a.json">certificate</a> · <a href="ledger.md">all evidence</a>).</p><p>Real values passed through 5 of 7 newly hinted functions in tests. 1 of 19 new hints say <code>Any</code>, which checks nothing; for 1 the crew says why.</p><p>Not seen in tests (2): <a href="certificates/8036a17b71d9730234cba18095b3ac96a69b157b.json">pdb_on_signal</a>, <a href="certificates/8036a17b71d9730234cba18095b3ac96a69b157b.json">pdb_on_exception</a>. Only mypy and SonarQube checked these hints.</p></div></section>
+<section><h2>Per library</h2><div><p>Functions with hints before and after · Pull requests merged · Waiting for review · Functions left</p><table><thead><tr><th>Library</th><th>Before</th><th>After</th><th>Merged</th><th>Waiting</th><th>Left</th></tr></thead><tbody><tr><td><a href="ledger.md">boltons</a></td><td>101</td><td>108</td><td>3</td><td>3</td><td>790</td></tr></tbody></table></div></section><footer><a href="ledger.md">Pull request ledger</a> · <a href="night-shift.log">Raw log</a> · <a href="events.jsonl">Events</a></footer></main></body></html>

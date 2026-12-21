@@ -1,0 +1,75 @@
+08:12:31 start_shift -    started
+08:12:40 [boltons] plan_shift -    planned
+08:12:44 [boltons] dispatch   debugutils-c18ee0d0    picked
+08:12:45 [boltons] claim      debugutils-c18ee0d0  attempt 1  claimed
+08:13:30 [boltons] annotate   debugutils-c18ee0d0  attempt 1  annotated
+08:13:30 [boltons] typist     debugutils-c18ee0d0  attempt 1  annotated  1 functions, 45 s
+08:13:36 [boltons] witness    debugutils-c18ee0d0  attempt 1  certified
+08:13:40 [boltons] publish    debugutils-c18ee0d0  attempt 1  published
+08:13:41 [boltons] await_gate debugutils-c18ee0d0  attempt 1  waiting
+08:14:08 [boltons] await_gate debugutils-c18ee0d0  attempt 1  failed
+08:14:08 [boltons] judge      debugutils-c18ee0d0  attempt 1  human  Quality gate failed on old debt only
+08:14:09 [boltons] park       debugutils-c18ee0d0  attempt 1  parked  Quality gate failed on old debt only
+08:14:09 [boltons] record     debugutils-c18ee0d0  attempt 1  parked  Quality gate failed on old debt only
+08:14:12 [boltons] dispatch   debugutils-300830e3    picked
+08:14:12 [boltons] claim      debugutils-300830e3  attempt 1  claimed
+08:14:35 start_shift -    resumed
+08:14:35 [boltons] resume     -    resumed
+08:14:35 [boltons] plan_shift -    replayed
+08:15:39 [boltons] annotate   debugutils-300830e3  attempt 1  annotated
+08:15:39 [boltons] typist     debugutils-300830e3  attempt 1  annotated  3 functions, 63 s
+08:15:46 [boltons] witness    debugutils-300830e3  attempt 1  rejected
+08:15:46 [boltons] judge      debugutils-300830e3  attempt 1  retry  mypy at line 125: Incompatible types in assignment (expression has type "tuple[str, float, str, str, object, str]", variable has type "tuple[str, float, str, str, object]")  [assignment] — widen or correct the hint in `trace_print_hook`; do not change the code.
+08:15:52 [boltons] review     debugutils-300830e3  attempt 1  refused  Do not suggest commands.
+08:15:54 [boltons] review     debugutils-300830e3  attempt 1  refused  Do not suggest commands.
+08:15:54 [boltons] review     debugutils-300830e3  attempt 1  fallback
+08:15:54 [boltons] claim      debugutils-300830e3  attempt 2  claimed
+08:17:21 [boltons] annotate   debugutils-300830e3  attempt 2  annotated
+08:17:21 [boltons] typist     debugutils-300830e3  attempt 2  annotated  3 functions, 86 s
+08:17:27 [boltons] witness    debugutils-300830e3  attempt 2  certified
+08:17:31 [boltons] publish    debugutils-300830e3  attempt 2  published
+08:17:32 [boltons] await_gate debugutils-300830e3  attempt 2  waiting
+08:17:59 [boltons] await_gate debugutils-300830e3  attempt 2  passed
+08:17:59 [boltons] judge      debugutils-300830e3  attempt 2  merge
+08:18:05 [boltons] merge      debugutils-300830e3  attempt 2  merged
+08:18:05 [boltons] record     debugutils-300830e3  attempt 2  merged
+08:18:05 [boltons] end_shift  -    complete
+08:18:05 [boltons] build_report -    reported
+08:18:38 [boltons] plan_shift -    replayed
+08:18:41 [boltons] dispatch   cacheutils-fc18cebf    picked
+08:18:42 [boltons] claim      cacheutils-fc18cebf  attempt 1  claimed
+08:19:15 [boltons] annotate   cacheutils-fc18cebf  attempt 1  annotated
+08:19:15 [boltons] typist     cacheutils-fc18cebf  attempt 1  annotated  3 functions, 33 s
+08:19:21 [boltons] witness    cacheutils-fc18cebf  attempt 1  certified
+08:19:29 [boltons] publish    cacheutils-fc18cebf  attempt 1  published
+08:19:30 [boltons] await_gate cacheutils-fc18cebf  attempt 1  waiting
+08:19:57 [boltons] await_gate cacheutils-fc18cebf  attempt 1  passed
+08:19:57 [boltons] judge      cacheutils-fc18cebf  attempt 1  merge
+08:20:03 [boltons] merge      cacheutils-fc18cebf  attempt 1  merged
+08:20:03 [boltons] record     cacheutils-fc18cebf  attempt 1  merged
+08:20:03 [boltons] end_shift  -    max_batches
+08:20:03 [boltons] build_report -    reported
+08:20:03 end_shift  -    max_batches
+08:20:06 reporter   -    Reporter
+08:20:06 summary    -    reported
+08:20:42 start_shift -    resumed
+08:20:48 [boltons] resume     -    resumed
+08:20:48 [boltons] plan_shift -    replayed
+08:20:51 [boltons] dispatch   dictutils-0c98ba00    picked
+08:20:52 [boltons] claim      dictutils-0c98ba00  attempt 1  claimed
+08:23:22 [boltons] annotate   dictutils-0c98ba00  attempt 1  annotated
+08:23:22 [boltons] typist     dictutils-0c98ba00  attempt 1  annotated  3 functions, 150 s
+08:23:28 [boltons] witness    dictutils-0c98ba00  attempt 1  certified
+08:23:33 [boltons] publish    dictutils-0c98ba00  attempt 1  published
+08:23:34 [boltons] await_gate dictutils-0c98ba00  attempt 1  waiting
+08:23:48 start_shift -    resumed
+08:23:48 [boltons] resume     -    resumed
+08:23:48 [boltons] plan_shift -    replayed
+08:24:00 [boltons] await_gate dictutils-0c98ba00  attempt 1  passed
+08:24:00 [boltons] judge      dictutils-0c98ba00  attempt 1  merge
+08:24:06 [boltons] merge      dictutils-0c98ba00  attempt 1  merged
+08:24:06 [boltons] record     dictutils-0c98ba00  attempt 1  merged
+08:24:06 [boltons] end_shift  -    complete
+08:24:06 [boltons] build_report -    reported
+08:24:38 end_shift  -    max_batches
+08:24:38 summary    -    reported
