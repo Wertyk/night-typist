@@ -19,6 +19,7 @@ morning the maintainer reads one page: what changed, what needs them, what went 
 | Functions that got hints        | 621; real values passed through 600 of them in the tests                                                                                                                                       |
 | Versions refused by the Witness | 2, both sent back with the reason; one merged on the second try, the other was lost to housekeeping                                                                                            |
 | Hints that say `Any`            | 637 of 1,561. That is the weak spot of night 1, see below                                                                                                                                      |
+| Version of the crew             | [`8695ad1`](https://github.com/Wertyk/night-typist/tree/8695ad1), pull requests #1 to #5. Everything later came after the start of this night, see below                                       |
 | Log                             | [`runs/night-1/`](runs/night-1): [`night-shift.log`](runs/night-1/night-shift.log) (2,978 lines, times in UTC: 14:59:27 to 21:59:17), `events.jsonl`, every certificate, the crew's own report |
 | Morning report                  | [`runs/night-1/morning/report.md`](runs/night-1/morning/report.md), rebuilt later with the current report code                                                                                 |
 
@@ -37,6 +38,10 @@ Pull requests per fork: [sqlparse](https://github.com/Wertyk/sqlparse/pulls?q=is
 
 Most differences in jmespath.py are `Dict[str, Any]` where typeshed has a precise `TypedDict`. The model may have seen typeshed in training; the comparison says how often the crew
 agrees with careful people, not that it is right.
+
+**The version of today.** Pull requests #6 to #12 came after the start of that night and changed the Witness, recovery, the brief and the report. This version has not worked a whole night. It passed
+its tests and the replay below, and one [recorded live run](runs/live) of 12 minutes on boltons with two `kill -9`: 3 pull requests merged, one left to a person, no push or pull request
+twice, and 1 `Any` in 19 new hints.
 
 ## The crew
 
@@ -90,7 +95,7 @@ See [local shifts](docs/local-shift.md) for recording instructions and the fast 
 
 The crew and the way we built it got things wrong. Each of these is in [`docs/build-log`](docs/build-log), with the measurement.
 
-- **The Witness certified twelve changes it should not have.** An independent correctness review before the second night found them: a bare `x: int` that turns a name into a local
+- **The Witness certified twelve changes it should not have.** An independent correctness review found them while the first night was running: a bare `x: int` that turns a name into a local
   variable, a `TypeVar` bound that cannot be imported on Python 3.11, a future import that moves the docstring, and more. None of them occurred in the first night: a separate script
   looked for each pattern in every merged commit, and the stricter Witness certifies 252 of the 256 again. The other 4, in python-sortedcontainers, it now hands to a person because it does
   not yet know that the standard `reprlib.recursive_repr` decorator reads no annotations: too careful, not wrong. The Witness now imports the module for real on every promised version
