@@ -7,6 +7,9 @@ morning report of `main` at d94bfd4, after the shift:
 node apps/night-shift/src/cli.ts report --shift night-1 --config shifts/night-1.json
 ```
 
+Do not run it here: it writes over `../report.md`, the crew's original. It also needs the private state of the shift (`.local/night-1`) and the library clones, which are not
+in this repository. From a plain clone it finds less: 9 decisions instead of 15, and tests seen for 354 functions instead of 600.
+
 Links to the night's files were rewritten from `certificates/…` to `../certificates/…` so they work from this folder; nothing else was changed.
 
 `report.html` is the same report with a new layout: open it in a browser to replay the night. The facts, the choices and the sentences come from

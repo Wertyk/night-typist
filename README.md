@@ -4,12 +4,12 @@
 
 A night crew of AI agents that adds type hints to legacy Python, one small pull request at a time, and proves that nothing but the annotations changed.
 
-Nobody reviews 900 type hints. A maintainer can review a proof: every pull request of the crew carries a certificate from the **Witness**, a deterministic program that shows the
-change is annotations only and still imports and passes the tests on every promised Python version, and SonarQube's quality gate on the same commit. Only then does the crew merge. In the
+Nobody reviews 900 type hints. A maintainer can review a proof: every pull request of the crew carries a certificate from the **Witness**, a deterministic program that shows that
+only annotations changed, that the tests still pass and that the module imports alike on the promised Python versions, and SonarQube's quality gate on the same commit. Only then does the crew merge. In the
 morning the maintainer reads one page: what changed, what needs them, what went wrong and how far to trust the rest.
 
-**For judges:** [pull the plug yourself](#pull-the-plug-yourself) with one command, no keys or model needed · [log of the night](runs/night-1/night-shift.log) ·
-[morning report](runs/night-1/morning/report.md) · [SonarQube project](https://sonarcloud.io/project/overview?id=Wertyk_night-typist)
+**For judges:** [demo video](https://youtu.be/91tHvWKOJrA) (2:56) · [pull the plug yourself](#pull-the-plug-yourself) with one command, no keys or model needed · [log of the night](runs/night-1/night-shift.log) ·
+[morning report](runs/night-1/morning/report.png) · [SonarQube project](https://sonarcloud.io/project/overview?id=Wertyk_night-typist)
 
 ## The first night
 
@@ -19,11 +19,11 @@ morning the maintainer reads one page: what changed, what needs them, what went 
 
 |                                 |                                                                                                                                                                                                |
 | ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Pull requests merged            | **256**, each with a certificate and a green SonarQube gate on the same commit                                                                                                                 |
-| Handed to a person              | 16: 7 because SonarQube flagged complexity that was there before, 7 lost to our own housekeeping (see below), 2 others                                                                         |
-| Functions that got hints        | 621; real values passed through 600 of them in the tests                                                                                                                                       |
-| Versions refused by the Witness | 2, both sent back with the reason; one merged on the second try, the other was lost to housekeeping                                                                                            |
-| Hints that say `Any`            | 637 of 1,561. That is the weak spot of night 1, see below                                                                                                                                      |
+| Pull requests merged            | **256**, each with a certificate and a passed SonarQube gate. Asked again on 21 December, SonarQube [confirms](runs/night-1/sonarqube-again.json) it for all 256 merged commits                |
+| Handed to a person              | 16: 7 because SonarQube flagged complexity that was there before, 7 stopped by our own housekeeping (see below), 2 others. 6 more files were left out from the start                           |
+| Functions that got hints        | 621 got all their hints; real values passed through 600 of them in the tests. Functions that got only some of their hints are not counted                                                      |
+| Versions refused by the Witness | 2, both sent back with the reason; one merged on the second try, the other was stopped by housekeeping                                                                                         |
+| Hints that say `Any`            | 637 of 1,561, counted in 254 of the 256 merges. That is the weak spot of night 1, see below                                                                                                    |
 | Version of the crew             | [`8695ad1`](https://github.com/Wertyk/night-typist/tree/8695ad1), pull requests #1 to #5. Everything later came after the start of this night, see below                                       |
 | Log                             | [`runs/night-1/`](runs/night-1): [`night-shift.log`](runs/night-1/night-shift.log) (2,978 lines, times in UTC: 14:59:27 to 21:59:17), `events.jsonl`, every certificate, the crew's own report |
 | Morning report                  | [The page as a picture](runs/night-1/morning/report.png), [as HTML](runs/night-1/morning/report.html), [as text](runs/night-1/morning/report.md). Formed by the crew's code after the shift    |
@@ -32,16 +32,16 @@ Pull requests per fork: [sqlparse](https://github.com/Wertyk/sqlparse/pulls?q=is
 [cachetools](https://github.com/Wertyk/cachetools/pulls?q=is%3Apr+is%3Amerged), [jmespath.py](https://github.com/Wertyk/jmespath.py/pulls?q=is%3Apr+is%3Amerged),
 [python-sortedcontainers](https://github.com/Wertyk/python-sortedcontainers/pulls?q=is%3Apr+is%3Amerged), [boltons](https://github.com/Wertyk/boltons/pulls?q=is%3Apr+is%3Amerged).
 
-**A second opinion.** For four of the libraries people have published stubs (typeshed and `sortedcontainers-stubs`). The crew never saw them. Where both sides are definite:
+**A second opinion.** For four of the libraries people have published stubs (typeshed and `sortedcontainers-stubs`). The crew never saw them. Where both sides gave a type:
 
-| Library                          | Places | Same | Crew wrote `Any` where people were definite |
-| -------------------------------- | -----: | ---: | ------------------------------------------: |
-| boltons (first 36 pull requests) |     50 |   40 |                                           2 |
-| python-sortedcontainers          |     60 |   43 |                                           0 |
-| jmespath.py                      |    117 |   43 |                                          13 |
-| cachetools                       |      9 |    9 |                                          14 |
+| Library                          | Places | Same | Crew gave up with `Any` where people did not |
+| -------------------------------- | -----: | ---: | -------------------------------------------: |
+| boltons (first 36 pull requests) |     50 |   40 |                                            2 |
+| python-sortedcontainers          |     60 |   43 |                                            0 |
+| jmespath.py                      |    117 |   43 |                                           13 |
+| cachetools                       |      9 |    9 |                                           14 |
 
-Most differences in jmespath.py are `Dict[str, Any]` where typeshed has a precise `TypedDict`. The model may have seen typeshed in training; the comparison says how often the crew
+Most differences in jmespath.py are `Dict[str, Any]` where typeshed has a precise `TypedDict`; such types with an `Any` inside still count as compared. The model may have seen typeshed in training; the comparison says how often the crew
 agrees with careful people, not that it is right.
 
 **The version of today.** Pull requests #6 to #12 came after the start of that night and changed the Witness, recovery, the brief and the report. This version has not worked a whole night. It passed
@@ -102,17 +102,18 @@ The crew and the way we built it got things wrong. Each of these is in [`docs/bu
 
 - **The Witness certified twelve changes it should not have.** An independent correctness review found them while the first night was running: a bare `x: int` that turns a name into a local
   variable, a `TypeVar` bound that cannot be imported on Python 3.11, a future import that moves the docstring, and more. None of them occurred in the first night: a separate script
-  looked for each pattern in every merged commit, and the stricter Witness certifies 252 of the 256 again. The other 4, in python-sortedcontainers, it now hands to a person because it does
+  looked for each pattern in every merged commit, and the stricter Witness certifies 252 of the 256 again ([each result](runs/night-1/recertified.json)). The other 4, in python-sortedcontainers, it now hands to a person because it does
   not yet know that the standard `reprlib.recursive_repr` decorator reads no annotations: too careful, not wrong. The Witness now imports the module for real on every promised version
   ([09](docs/build-log/09-witness-holes.md)).
-- **Half the hints in toolz and cachetools said `Any`.** Two causes. The Dispatcher, which cannot see the code, suggested types such as `Dict[str, Any]`, and the
-  brief only said to avoid `Any` when possible. Repeated five times with the night model on the same eight groups of functions: the old brief gave 19% `Any` (0 to 38% per run), with the
+- **Nearly half the hints in toolz and cachetools said `Any`** (41% and 50%). Two causes. The Dispatcher, which cannot see the code, suggested types such as `Dict[str, Any]`, and the
+  brief only said to avoid `Any` when possible. Repeated four or five times with the night model on the same eight groups of functions: the old brief gave 19% `Any` (0 to 38% per run), with the
   Dispatcher's notes 21% (31% in toolz and cachetools), the new advice 0.5% (2 of 389 places). The Dispatcher no longer suggests types, and the Typist is told what to use instead
   ([11](docs/build-log/11-say-something.md)). The morning report now counts `Any` through aliases; the old count missed `Any as _Any`.
 - **The Reporter wrote a false sentence** about a merged change ("may behave differently"); the state of a change now limits what the note may say about it ([07](docs/build-log/07-morning-report-review.md)).
 - **Recovery had six gaps** outside our crash matrix: a lost answer from GitHub, a gate status of another commit, a deadline reached after a crash. All are tests now ([10](docs/build-log/10-recovery-holes.md)).
-- **Seven finished changes were lost to housekeeping** in the first night: a temporary folder could not be removed while a process of the Typist still wrote into it, and the batch went to a person. Cleaning up can no longer fail a batch, and such a batch is tried once more ([10](docs/build-log/10-recovery-holes.md)).
-- **The token.** A script in the Typist's sandbox can read files and ask the login keychain, but cannot read the environment of the shift. The crew's token now lives in memory only.
+- **Seven changes were lost to housekeeping** in the first night: a temporary folder could not be removed while a process of the Typist still wrote into it, and the batch went to a person. Cleaning up can no longer fail a batch, and such a batch is tried once more ([10](docs/build-log/10-recovery-holes.md)).
+- **The token.** A script in the Typist's sandbox can read files and ask the login keychain, but cannot read the environment of the shift. `bin/shift.sh` now asks for the crew's token at a
+  hidden prompt and keeps it in memory. It still accepts a `.env` file, with a warning; the first night and the live run below used one.
 
 ## What the certificate proves, and what it does not
 
@@ -147,7 +148,7 @@ branch against concurrent updates, and have Git, uv, Tirion and Ollama available
 uses `config/typist.toml`. The default Witness project is `witness`; override `witnessProject` in
 the shift config to use another checkout. The installed Witness must support `survey` and, for
 non-root layouts, `--python-path`. The Typist's `./.typist/check` uses `preview` when available,
-otherwise it checks a disposable commit. Live starts run `doctor` first. It checks read-only
+otherwise it checks a disposable commit. New work starts only after `doctor`; a resumed shift first finishes what was begun. It checks read-only
 fork permissions, the Python profile and base revision, a base survey, model and machine readiness
 (including at least 1 GiB free). It never pushes a probe change.
 
@@ -157,7 +158,7 @@ misconfigured library is reported and skipped. A global setup failure or no usab
 with 2, five consecutive unexpected failures with 1. Network outages retry without parking work.
 
 A shift id defaults to the UTC start date. Reuse it with the same configuration to resume;
-use a new id for a fresh plan. `--hours` is measured from the first start, `--max-batches` caps
+use a new id for a fresh plan, and after an update of the crew: a resumed shift trusts the gate results it saved. `--hours` is measured from the first start, `--max-batches` caps
 one invocation, and `tokenBudget` is optional in the config. SIGINT and SIGTERM drain the
 current step. On macOS `bin/shift.sh shifts/boltons.json [shift-id]` keeps the machine awake and
 restarts only crashes, with the original id. Do not remove private state while a shift is active.
@@ -169,7 +170,7 @@ Delete `.env` after migrating: in our tests the sandboxed Typist could read the 
 
 - **Tirion is the main tool and wrote all the product code**, each part from a brief in [`docs/build-log`](docs/build-log). Every change went through a pull request and SonarQube's gate
   ([#1–#12](https://github.com/Wertyk/night-typist/pulls?q=is%3Apr)); `main` is protected and nothing merges without the gate. SonarQube stopped #3, #4, #6, #8 and #9, and
-  Tirion fixed the causes. Since #10 Tirion checks every changed file with the SonarQube MCP server before a pull request; #10 and #11 passed the gate at the first try. The taint
+  Tirion fixed the causes. Since #10 the brief asks Tirion to check changed files with the SonarQube MCP server before a pull request; #10 and #11 passed the gate at the first try. The taint
   analysis of `main` found an argument injection that pull requests had not shown; #12 fixes it.
 - **Omega** runs the crew at night: agents, workflows, checkpoints, the tool journal.
 - **SonarQube Cloud** gates this repository and each fork's pull requests at night.
@@ -180,7 +181,8 @@ Delete `.env` after migrating: in our tests the sandboxed Typist could read the 
   (`deepseek-v4.1-flash:1214-cloud`) through Ollama Cloud.
 - **Claude Code** (Anthropic, Claude Opus 5.5): planned the work, wrote the briefs and reviews in `docs/build-log`, ran the independent checks and experiments, wrote this README and
   published the night's log and gave the morning report its layout.
-- **Codex CLI** (OpenAI, GPT-6.3 Astra): one independent correctness review of the Witness and of recovery.
+- **Codex CLI** (OpenAI, GPT-6.3 Astra): two independent correctness reviews, one of the Witness and of recovery during the build, one of this README and its evidence
+  at the end ([12](docs/build-log/12-final-review.md)).
 - **SonarQube MCP Server**: lets Tirion read SonarQube's rules and analyse code before a pull request.
 
 Apache-2.0. Night Shift hackathon by WeMakeDevs, Sonar and Future AGI, December 2026.

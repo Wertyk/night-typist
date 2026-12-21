@@ -11,4 +11,5 @@ The files are as the crew wrote them.
 | 08:20:06 to 08:20:48   | The shift had reached its batch limit. It was started again for a second recording                                                                                  |
 | 08:23:39               | `kill -9` while `dictutils-0c98ba00` waited for SonarQube. The next start asked for the gate and merged: no second edit, push or pull request                       |
 
-The report counts three stops: the two kills and the normal pause between the recordings. A script typed the commands and read the journal to choose the moment of the kills.
+The report counts three stops (its log says `start_shift resumed` three times): the two kills and the normal pause between the recordings. A script typed the commands and read the journal to choose the moment of the kills. The times of the kills come from
+that script ([`recording.txt`](recording.txt), Moscow time); the crew's own log shows only the starts after them. The run used a `.env` file for the token.

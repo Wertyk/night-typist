@@ -1,0 +1,13 @@
+11:12:26 start
+11:14:12 second batch claimed
+11:14:27 kill 1 during debugutils-300830e3: edited=True
+11:19:30 third batch waits for the gate, or the shift ended
+11:19:35 kill 2 during gate of cacheutils-fc18cebf
+11:20:06 shift ended
+11:20:19 done
+--- second recording
+11:20:38 start
+11:23:34 a batch waits for the gate
+11:23:40 kill during gate of dictutils-0c98ba00: the process ran before and was gone after
+11:24:38 shift ended
+11:24:50 done
