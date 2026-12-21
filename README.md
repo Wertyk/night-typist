@@ -8,6 +8,9 @@ Nobody reviews 900 type hints. A maintainer can review a proof: every pull reque
 change is annotations only and still imports and passes the tests on every promised Python version, and SonarQube's quality gate on the same commit. Only then does the crew merge. In the
 morning the maintainer reads one page: what changed, what needs them, what went wrong and how far to trust the rest.
 
+**For judges:** [pull the plug yourself](#pull-the-plug-yourself) with one command, no keys or model needed · [log of the night](runs/night-1/night-shift.log) ·
+[morning report](runs/night-1/morning/report.md) · [SonarQube project](https://sonarcloud.io/project/overview?id=Wertyk_night-typist)
+
 ## The first night
 
 20 December 2026, 17:59:27 to 00:59:17 Moscow time: **6 h 59 min 49 s alone, no restart, no human.** Six forks of real libraries.
