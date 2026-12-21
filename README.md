@@ -15,6 +15,8 @@ morning the maintainer reads one page: what changed, what needs them, what went 
 
 20 December 2026, 17:59:27 to 00:59:17 Moscow time: **6 h 59 min 49 s alone, no restart, no human.** Six forks of real libraries.
 
+[![Morning report: Good morning. 256 merged, 15 need you. Below, the night as a strip of 256 merged pull requests.](runs/night-1/morning/preview.png)](runs/night-1/morning/report.png)
+
 |                                 |                                                                                                                                                                                                |
 | ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Pull requests merged            | **256**, each with a certificate and a green SonarQube gate on the same commit                                                                                                                 |
@@ -24,7 +26,7 @@ morning the maintainer reads one page: what changed, what needs them, what went 
 | Hints that say `Any`            | 637 of 1,561. That is the weak spot of night 1, see below                                                                                                                                      |
 | Version of the crew             | [`8695ad1`](https://github.com/Wertyk/night-typist/tree/8695ad1), pull requests #1 to #5. Everything later came after the start of this night, see below                                       |
 | Log                             | [`runs/night-1/`](runs/night-1): [`night-shift.log`](runs/night-1/night-shift.log) (2,978 lines, times in UTC: 14:59:27 to 21:59:17), `events.jsonl`, every certificate, the crew's own report |
-| Morning report                  | [`runs/night-1/morning/report.md`](runs/night-1/morning/report.md), rebuilt later with the current report code                                                                                 |
+| Morning report                  | [The page as a picture](runs/night-1/morning/report.png), [as HTML](runs/night-1/morning/report.html), [as text](runs/night-1/morning/report.md). Formed by the crew's code after the shift    |
 
 Pull requests per fork: [sqlparse](https://github.com/Wertyk/sqlparse/pulls?q=is%3Apr+is%3Amerged), [toolz](https://github.com/Wertyk/toolz/pulls?q=is%3Apr+is%3Amerged),
 [cachetools](https://github.com/Wertyk/cachetools/pulls?q=is%3Apr+is%3Amerged), [jmespath.py](https://github.com/Wertyk/jmespath.py/pulls?q=is%3Apr+is%3Amerged),
@@ -177,7 +179,7 @@ Delete `.env` after migrating: in our tests the sandboxed Typist could read the 
 - **Tirion** (Sonar): writes the code. For building it used GPT-6.3 Astra (OpenAI) through a ChatGPT subscription; at night the Typist and the agents use DeepSeek V4.1 Flash
   (`deepseek-v4.1-flash:1214-cloud`) through Ollama Cloud.
 - **Claude Code** (Anthropic, Claude Opus 5.5): planned the work, wrote the briefs and reviews in `docs/build-log`, ran the independent checks and experiments, wrote this README and
-  published the night's log.
+  published the night's log and gave the morning report its layout.
 - **Codex CLI** (OpenAI, GPT-6.3 Astra): one independent correctness review of the Witness and of recovery.
 - **SonarQube MCP Server**: lets Tirion read SonarQube's rules and analyse code before a pull request.
 
